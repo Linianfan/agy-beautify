@@ -11,6 +11,9 @@ import { ensureLoopbackNoProxy, loopbackFetch } from './loopback_fetch.mjs';
 import { previewOfficeFile, statOfficeFile } from './office_preview.mjs';
 import { openTargetWithDefaultApp, openTerminalInFolder, revealInFileManager } from './path_utils.mjs';
 import { createProxyBridge, getProxyLauncherDir } from './proxy_bridge.mjs';
+import { disableElectronAsar } from './raw_fs.mjs';
+
+disableElectronAsar();
 import {
   createSettingsStore,
   deleteCustomWallpaper,
@@ -724,8 +727,8 @@ async function buildRemoteProjectList(limit = 8, { pinnedConvId = '' } = {}) {
   for (const c of convs) {
     const pid = String(c.projectId || '').trim() || 'outside-of-project';
     const isGlobal = pid === 'outside-of-project';
-    const baseName = isGlobal ? '全局对话' : (c.workspace && c.workspace !== '全局对话' ? c.workspace : `项目 ${pid.slice(0, 8)}`);
-    const parentName = isGlobal ? '全局对话' : (c.workspaceParentLabel && c.workspaceParentLabel !== '全局对话' ? c.workspaceParentLabel : baseName);
+    const baseName = isGlobal ? '全局对话' : (c.workspace && c.workspace !== '全局对话' && c.workspace !== 'Global' ? c.workspace : `项目 ${pid.slice(0, 8)}`);
+    const parentName = isGlobal ? '全局对话' : (c.workspaceParentLabel && c.workspaceParentLabel !== '全局对话' && c.workspaceParentLabel !== 'Global' ? c.workspaceParentLabel : baseName);
     let grp = byPid.get(pid);
     if (!grp) {
       grp = {
@@ -1223,7 +1226,7 @@ function invalidateConflictsCache() {
 function maybeBootstrapNoTunShortcut(curSettings) {
   if (process.platform !== 'win32' && process.platform !== 'darwin' && process.platform !== 'linux') return;
   if (!curSettings?.onboardingCompleted) return;
-  if (curSettings.noTunModuleEnabled === false) return;
+  if (curSettings.noTunEnabled !== true || curSettings.noTunModuleEnabled === false) return;
   if (curSettings.noTunShortcutBootstrapped) return;
   void proxyBridge.ensureDesktopShortcut(curSettings).then(res => {
     settingsStore.update({ noTunShortcutBootstrapped: true });
@@ -1245,6 +1248,19 @@ function getWallpaperCatalogForPage() {
     dataUri: kind === 'svg' ? dataUri : '',
   }));
 }
+
+const APPEARANCE_PRESET_KEYS = new Set([
+  'themeMode',
+  'themeSkin',
+  'glassStyle',
+  'glassStrength',
+  'readingSurface',
+  'wallpaperId',
+  'wallpaperOpacity',
+  'wallpaperScrim',
+  'wallpaperBlur',
+  'wallpaperPosition',
+]);
 
 function handleInvoke(payload = {}) {
   const { action, raw, replyId } = payload;
@@ -1297,7 +1313,7 @@ function handleInvoke(payload = {}) {
     imBridge.syncFromSettings(next);
     invalidateConflictsCache();
     sidecarRev++;
-    if (next.onboardingCompleted && next.noTunModuleEnabled !== false && !next.noTunShortcutBootstrapped) {
+    if (next.onboardingCompleted && next.noTunEnabled === true && next.noTunModuleEnabled !== false && !next.noTunShortcutBootstrapped) {
       maybeBootstrapNoTunShortcut(next);
     }
     const rep = readConflictsCached(true);
@@ -1760,7 +1776,7 @@ function handleInvoke(payload = {}) {
   if (action === 'updateSettings') {
     bumpAckRev(payload);
     const patch = payload.patch && typeof payload.patch === 'object' ? { ...payload.patch } : {};
-    if (!('activePreset' in patch)) patch.activePreset = 'custom';
+    if (!('activePreset' in patch) && Object.keys(patch).some(k => APPEARANCE_PRESET_KEYS.has(k))) patch.activePreset = 'custom';
     const next = settingsStore.update(patch);
     extSubagent.syncFromSettings(next);
     invalidateConflictsCache();
@@ -2366,7 +2382,13 @@ if (isMain) {
 
     app.api('/api/proxy/apply', async data => {
       const patch = {};
-      if (typeof data?.noTunEnabled === 'boolean') patch.noTunEnabled = data.noTunEnabled;
+      if (typeof data?.noTunEnabled === 'boolean') {
+        patch.noTunEnabled = data.noTunEnabled;
+        if (data.noTunEnabled && typeof data?.noTunModuleEnabled !== 'boolean') {
+          patch.noTunModuleEnabled = true;
+        }
+      }
+      if (typeof data?.noTunModuleEnabled === 'boolean') patch.noTunModuleEnabled = data.noTunModuleEnabled;
       if (data?.noTunSource === 'auto' || data?.noTunSource === 'manual') patch.noTunSource = data.noTunSource;
       if (typeof data?.noTunProxyUrl === 'string') patch.noTunProxyUrl = data.noTunProxyUrl;
       if (typeof data?.noTunNoProxy === 'string') patch.noTunNoProxy = data.noTunNoProxy;
@@ -2413,7 +2435,7 @@ if (isMain) {
     }, 'POST');
 
     app.api('/api/proxy/restart', async () => {
-      const next = settingsStore.update({ noTunEnabled: true });
+      const next = settingsStore.update({ noTunEnabled: true, noTunModuleEnabled: true });
       sidecarRev++;
       void injector.tick();
       return await proxyBridge.restartIntoNoTun(next);
@@ -2433,7 +2455,7 @@ if (isMain) {
 
     app.api('/api/settings', data => {
       const patch = data && typeof data === 'object' ? { ...data } : {};
-      if (!('activePreset' in patch)) patch.activePreset = 'custom';
+      if (!('activePreset' in patch) && Object.keys(patch).some(k => APPEARANCE_PRESET_KEYS.has(k))) patch.activePreset = 'custom';
       if ('themeMode' in patch && !('wallpaperId' in patch)) {
         const curWp = settingsStore.read().wallpaperId;
         if (patch.themeMode === 'light' && ['deep-ocean-glass', 'gemini-aurora', 'midnight-grid', 'cyberpunk-neon-city'].includes(curWp)) {

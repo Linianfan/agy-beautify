@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import http from 'node:http';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -44,8 +44,11 @@ import {
 } from './ext_subagent.mjs';
 import {
   buildCodexSpawnSpec,
+  CODEX_DEFAULT_MODELS,
+  detectCodexCli,
   executeWorkspaceTool,
   normalizeOpenAiBaseUrl,
+  OPENAI_API_PRESETS,
   parseCodexJsonLine,
   resolveBackendForProvider,
 } from './ext_providers.mjs';
@@ -70,6 +73,7 @@ import {
   FeishuFragmentAssembler,
 } from './im_bridge.mjs';
 import {
+  computeChatPopoverLayout,
   createComposerOriginResolver,
   discoverHostAntigravityCdpPorts,
   discoverLinuxProcCdpHints,
@@ -84,6 +88,8 @@ import {
 } from './injector.mjs';
 import { ensureLoopbackNoProxy, loopbackFetch } from './loopback_fetch.mjs';
 import { isOfficePreviewable, previewOfficeFile, statOfficeFile } from './office_preview.mjs';
+import { rawFs, withNoAsar } from './raw_fs.mjs';
+import { resolveUiLanguage, translatePluginUiText } from './ui_i18n.mjs';
 import {
   buildExplorerSelectArgs,
   buildLinuxRevealCommand,
@@ -1079,7 +1085,9 @@ test('modular catalog covers all 14 independent feature toggles and onboarding p
     assert.equal(init.onboardingCompleted, false);
     assert.equal(init.appearanceEnabled, true);
     assert.equal(init.contextCompactEnabled, true);
-    assert.equal(init.noTunModuleEnabled, true);
+    assert.equal(init.noTunModuleEnabled, false);
+    assert.equal(sanitizeSettings({ noTunEnabled: true }).noTunModuleEnabled, true);
+    assert.equal(sanitizeSettings({ noTunEnabled: true, noTunModuleEnabled: false }).noTunModuleEnabled, false);
 
     const updated = store.update({
       appearanceEnabled: false,
@@ -4503,6 +4511,425 @@ test('Antigravity v2.40.0 compatibility: official version target, HTTP+HTTPS hub
     assert.deepEqual(origins, [`http://127.0.0.1:${httpPort}`, `https://127.0.0.1:${httpsPort}`]);
   } finally {
     await new Promise(r => srv.close(() => r()));
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('Issue #14 regression: custom OpenAI API model IDs with "s" are not truncated & template literals preserve regex escapes', () => {
+  const script = createSidebarScript();
+  assert.doesNotMatch(script, /\.split\(\/\[s,;\]\+\/\)/, 'Emitted script must NOT split custom model IDs on literal "s"');
+  const match = script.match(/const manualIds = \(mEl\?\.value \|\| ''\)\.split\((\/[^/]+\/)\)/);
+  assert.ok(match, 'Should emit manualIds split regex');
+  const splitFn = new Function('val', `return val.split(${match[1]}).map(s => s.trim()).filter(Boolean);`);
+  const parsed = splitFn('deepseek-v4.1-flash-1017, claude-sonnet-4; gpt-4o-mini；\nglm-4.5-air');
+  assert.deepEqual(parsed, [
+    'deepseek-v4.1-flash-1017',
+    'claude-sonnet-4',
+    'gpt-4o-mini',
+    'glm-4.5-air',
+  ]);
+
+  // Guardrail: inside createSidebarScript() / createSidebarHtml() template source, backslash escapes before regex tokens
+  // like \s, \d, \w, \b must never be written with a single unescaped backslash (which JS eats before sending to browser).
+  for (const fname of ['ui_script.mjs', 'ui_html.mjs']) {
+    const rawSrc = readFileSync(new URL(`./${fname}`, import.meta.url), 'utf8');
+    // Match inside template body where an odd number of backslashes precedes s/S/d/D/w/W inside /.../
+    const lines = rawSrc.split('\n');
+    for (let i = 0; i < lines.length; i++) {
+      const l = lines[i];
+      if (!l.includes('.split(/') && !l.includes('.match(/') && !l.includes('.replace(/')) continue;
+      const m = /(?:^|[^\\])(\\[sSdDwWbB])/.exec(l);
+      if (m && !l.includes('${')) {
+        assert.fail(`${fname}:${i + 1} contains single-escaped regex token "${m[1]}" inside template literal: ${l.trim()}`);
+      }
+    }
+  }
+  assert.doesNotThrow(() => new Function(script));
+});
+
+test('Issue #15 regression: bottom-capsule popovers clamp to chat column / right browser pane, adapt when narrow, and observe pane resize', () => {
+  // 1. Wide layout with no right pane: DSH keeps 446px inside chat column
+  const wide = computeChatPopoverLayout({
+    viewportWidth: 1440,
+    viewportHeight: 900,
+    anchorRect: { left: 420, top: 820, width: 70, height: 25 },
+    inputBoxRect: { left: 280, top: 750, width: 820, height: 110 },
+    chatPaneRect: { left: 240, right: 1440, width: 1200, height: 900 },
+    rightPaneLefts: [],
+    preferredWidth: 446,
+    measuredWidth: 446,
+    measuredHeight: 420,
+    align: 'left-offset',
+    pad: 12,
+    minWidth: 260,
+  });
+  assert.equal(wide.isNarrow, false);
+  assert.ok(wide.left >= 248 && wide.left + 446 <= wide.safeRight);
+
+  // 2. Narrowed chat column with left sidebar (0..240) + right built-in browser WebContentsView (580..1280):
+  //    Chat column itself is 340px wide, so 446px DSH drawer shifts left over the DOM sidebar to avoid right-pane clipping.
+  const splitRight = computeChatPopoverLayout({
+    viewportWidth: 1280,
+    viewportHeight: 800,
+    anchorRect: { left: 490, top: 730, width: 72, height: 25 },
+    inputBoxRect: { left: 252, top: 660, width: 316, height: 100 },
+    chatPaneRect: { left: 240, right: 580, width: 340, height: 800 },
+    rightPaneLefts: [580],
+    preferredWidth: 446,
+    measuredWidth: 446,
+    measuredHeight: 400,
+    align: 'left-offset',
+    pad: 12,
+    minWidth: 260,
+  });
+  assert.equal(splitRight.safeRight, 568);
+  assert.ok(splitRight.left >= 12);
+  assert.ok(splitRight.left + 446 <= 568, `DSH drawer (${splitRight.left}..${splitRight.left + 446}) must stay left of right browser pane (568)`);
+
+  // 3. Very narrow viewport (sidebar collapsed, chatPaneRect 0..370, browser pane starts at 370):
+  //    maxWidth shrinks to <= 346px and enters compact narrow mode without crossing safeRight.
+  const ultraNarrow = computeChatPopoverLayout({
+    viewportWidth: 1024,
+    viewportHeight: 760,
+    anchorRect: { left: 280, top: 700, width: 68, height: 25 },
+    inputBoxRect: { left: 16, top: 640, width: 338, height: 95 },
+    chatPaneRect: { left: 0, right: 370, width: 370, height: 760 },
+    rightPaneLefts: [370],
+    preferredWidth: 446,
+    measuredWidth: 346,
+    measuredHeight: 420,
+    align: 'left-offset',
+    pad: 12,
+    minWidth: 260,
+  });
+  assert.equal(ultraNarrow.isNarrow, true);
+  assert.ok(ultraNarrow.maxWidth <= 346);
+  assert.ok(ultraNarrow.left >= 12 && ultraNarrow.left + Math.min(346, ultraNarrow.maxWidth) <= 358);
+
+  // 4. Quick Studio (center) and Gemini Model Picker (input-left) also obey safeRight
+  const studioLayout = computeChatPopoverLayout({
+    viewportWidth: 1280,
+    viewportHeight: 800,
+    anchorRect: { left: 410, top: 730, width: 120, height: 25 },
+    inputBoxRect: { left: 252, top: 660, width: 316, height: 100 },
+    chatPaneRect: { left: 240, right: 580, width: 340, height: 800 },
+    rightPaneLefts: [580],
+    preferredWidth: 342,
+    measuredWidth: 342,
+    measuredHeight: 480,
+    align: 'center',
+    pad: 10,
+    minWidth: 240,
+  });
+  assert.ok(studioLayout.left + 342 <= 570);
+
+  const injSrc = readFileSync(new URL('./injector.mjs', import.meta.url), 'utf8');
+  assert.match(injSrc, /ResizeObserver/);
+  assert.match(injSrc, /repositionOpenPopovers/);
+  assert.match(injSrc, /\.dsh-win\[data-narrow\]/);
+});
+
+test('Issue #18: official English UI language option (auto / zh-CN / en) persists and covers sidecar + all injected surfaces', () => {
+  // 1. Settings default, sanitization & autoChinese resolution matrix
+  assert.equal(DEFAULT_SETTINGS.uiLanguage, 'auto');
+  assert.equal(sanitizeSettings({ uiLanguage: 'en' }).uiLanguage, 'en');
+  assert.equal(sanitizeSettings({ uiLanguage: 'zh-CN' }).uiLanguage, 'zh-CN');
+  assert.equal(sanitizeSettings({ uiLanguage: 'invalid' }).uiLanguage, 'auto');
+  assert.equal(resolveUiLanguage({ uiLanguage: 'auto', autoChinese: true }), 'zh-CN');
+  assert.equal(resolveUiLanguage({ uiLanguage: 'auto', autoChinese: false }), 'en');
+  assert.equal(resolveUiLanguage({ uiLanguage: 'en', autoChinese: true }), 'en');
+  assert.equal(resolveUiLanguage({ uiLanguage: 'zh-CN', autoChinese: false }), 'zh-CN');
+
+  // 2. Sidecar HTML includes language controls (#hdrLangBtn & #segUiLang) and 100% of visible HTML segments translate cleanly
+  const rawHtml = createSidebarHtml();
+  assert.match(rawHtml, /id="hdrLangBtn"/);
+  assert.match(rawHtml, /id="segUiLang"/);
+  assert.match(rawHtml, /data-uilang="en"/);
+
+  const cleanHtml = rawHtml
+    .replace(/<style[\s\S]*?<\/style>/gi, '\n')
+    .replace(/<script[\s\S]*?<\/script>/gi, '\n')
+    .replace(/<(code|pre)\b[^>]*>[\s\S]*?<\/\1>/gi, '\n')
+    .replace(/<([a-z0-9]+)\b[^>]*data-i18n-skip="1"[^>]*>[\s\S]*?<\/\1>/gi, '\n');
+
+  const segs = new Set();
+  for (const piece of cleanHtml.replace(/<[^>]+>/g, '\n').split('\n')) {
+    const t = piece.replace(/\s+/g, ' ').trim();
+    if (/[\u3400-\u9fff]/.test(t)) segs.add(t);
+  }
+  for (const attrRe of [/\btitle="([^"]+)"/g, /\bplaceholder="([^"]+)"/g, /\baria-label="([^"]+)"/g]) {
+    let m;
+    while ((m = attrRe.exec(cleanHtml))) {
+      if (/[\u3400-\u9fff]/.test(m[1])) segs.add(m[1]);
+    }
+  }
+  for (const seg of segs) {
+    const out = translatePluginUiText(seg, 'en').replace(/Antigravity \(免 TUN\)(?:\.lnk|\.app|\.desktop)?/g, 'Antigravity (No-TUN)');
+    assert.ok(!/[\u3400-\u9fff]/.test(out), `Untranslated Sidecar HTML segment: ${JSON.stringify(seg)} -> ${JSON.stringify(out)}`);
+  }
+
+  // 3. Representative strings across all 6 Issue #18 surfaces + bonus surfaces translate cleanly
+  const samplePairs = [
+    ['外观', 'Appearance'],
+    ['快捷美化', 'Beautify'],
+    ['用量速览', 'Usage'],
+    ['配额重置', 'Quota Reset'],
+    ['监控台', 'Monitor'],
+    ['Token 与美元监控台', 'Tokens & Cost Monitor'],
+    ['正在深度思考推理', 'Deep reasoning in progress'],
+    ['读取文件 injector.mjs', 'Reading injector.mjs'],
+    ['打开所在文件夹 (Open in Folder)', 'Reveal in Folder'],
+    ['用默认程序打开', 'Open with Default App'],
+    ['⚡ 立即压缩', '⚡ Compact Now'],
+    ['5 小时', '5h'],
+    ['周额度', 'Weekly'],
+    ['3天4h · 12-16', '3d 4h · 12-16'],
+    ['DSH 运行(2)', 'DSH Run (2)'],
+  ];
+  for (const [zh, en] of samplePairs) {
+    assert.equal(translatePluginUiText(zh, 'en'), en);
+    assert.equal(translatePluginUiText(zh, 'zh-CN'), zh);
+  }
+
+  // 4. Sidecar script & injector bundle compile cleanly and toggling uiLanguage doesn't clobber activePreset
+  const script = createSidebarScript();
+  assert.doesNotThrow(() => new Function(script));
+  const srvSrc = readFileSync(new URL('./server.mjs', import.meta.url), 'utf8');
+  assert.match(srvSrc, /APPEARANCE_PRESET_KEYS/);
+});
+
+test('GPT-6.3 Astra presets, default-off No-TUN fallback, layered UI, and conflict scanner precision', () => {
+  // 1. Codex CLI & OpenAI API presets updated to gpt-6.3-astra
+  assert.equal(CODEX_DEFAULT_MODELS[0].id, 'default');
+  assert.equal(CODEX_DEFAULT_MODELS[1].id, 'gpt-6.3-astra');
+  assert.equal(CODEX_DEFAULT_MODELS[1].name, 'GPT-6.3 Astra');
+  assert.equal(CODEX_DEFAULT_MODELS[2].id, 'gpt-6.2-sol');
+  assert.equal(CODEX_DEFAULT_MODELS[3].id, 'gpt-6.2-astra');
+  const openaiPreset = OPENAI_API_PRESETS.find(p => p.id === 'openai');
+  assert.equal(openaiPreset?.sampleModel, 'gpt-6.3-astra');
+  const openrouterPreset = OPENAI_API_PRESETS.find(p => p.id === 'openrouter');
+  assert.equal(openrouterPreset?.sampleModel, 'openai/gpt-6.3-astra');
+
+  // 2. Sidecar UI is layered cleanly with Settings tab, shortcut-only repair, and collapsed No-TUN drawer
+  const html = createSidebarHtml();
+  assert.match(html, /data-tab="ui">设置</);
+  assert.match(html, /id="btnTabRepairCdpOnly"/);
+  assert.match(html, /id="btnTabRepairCdpRestart"/);
+  assert.match(html, /<details class="advanced" id="noTunDrawer">/);
+  for (const id of ['wpDropzone', 'ctxCached', 'modelUsageList', 'segCapsule', 'cliProxyBox', 'dshStatConvRuns', 'chkImNotifyDone', 'revealDetectCodePaths']) {
+    assert.ok(html.includes(`id="${id}"`) || html.includes(`data-setting="${id}"`), `Missing layered control: ${id}`);
+  }
+  const script = createSidebarScript();
+  assert.doesNotThrow(() => new Function(script));
+  assert.match(script, /btnTabRepairCdpOnly/);
+
+  // 3. Conflict detector avoids false positives on custom skin plugins & sidecar UI code
+  const root = mkdtempSync(join(tmpdir(), 'agy-skin-cf-'));
+  try {
+    const pluginsDir = join(root, 'plugins');
+    mkdirSync(join(pluginsDir, 'custom-skin-plugin', 'sidecars', 'skin'), { recursive: true });
+    writeFileSync(join(pluginsDir, 'custom-skin-plugin', 'plugin.json'), JSON.stringify({
+      name: 'custom-skin-plugin',
+      displayName: 'Custom Skin Plugin',
+      version: '1.0.0',
+      description: 'My custom Antigravity glass skin',
+    }));
+    // Sidecar HTML uses theme-dark / theme-light, attachShadow, capsule/Settings mentions — must be ignored
+    writeFileSync(join(pluginsDir, 'custom-skin-plugin', 'sidecars', 'skin', 'panel.html'), `
+      <html><body class="theme-dark theme-light">
+        <script>
+          const el = document.createElement('div');
+          el.attachShadow({ mode: 'open' });
+          document.head.appendChild(document.createElement('style'));
+          // 监控台 auto-compact
+        </script>
+      </body></html>
+    `);
+    // CDP injector mentions 监控台 / auto-compact only in comments, plus uses generic TreeWalker with Settings comment
+    writeFileSync(join(pluginsDir, 'custom-skin-plugin', 'sidecars', 'skin', 'inject.mjs'), `
+      const wsUrl = readFileSync('DevToolsActivePort');
+      // 监控台 auto-compact TreeWalker Settings New Chat
+      /* document.createTreeWalker Conversation */
+      const w = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT);
+      const settingsPanel = document.querySelector('.settings-panel');
+      const css = '.agy-shell { backdrop-filter: blur(18px); }';
+    `);
+
+    // Non-CDP helper plugin with local theme switcher CSS
+    mkdirSync(join(pluginsDir, 'my-palette-helper', 'sidecars', 'palette'), { recursive: true });
+    writeFileSync(join(pluginsDir, 'my-palette-helper', 'plugin.json'), JSON.stringify({
+      name: 'my-palette-helper',
+      displayName: 'Palette Helper',
+      version: '1.0.0',
+      description: 'Standalone palette utility',
+    }));
+    writeFileSync(join(pluginsDir, 'my-palette-helper', 'sidecars', 'palette', 'ui.js'), `
+      document.head.appendChild(document.createElement('style'));
+      const cls = ['theme-dark', 'theme-light'];
+    `);
+
+    const rep = scanPluginConflicts({
+      pluginsDir,
+      configPath: join(root, 'missing-config.json'),
+      skipEnvDllScan: true,
+      settings: {
+        appearanceEnabled: true,
+        autoChinese: true,
+        sidebarMonitor: true,
+        contextCompactEnabled: true,
+        showSidebarMonitor: true,
+      },
+      liveDomSignals: {
+        foreignThemeStyles: [],
+        foreignGlobals: ['__mySkin_i18nHelper'],
+        foreignWidgets: ['#custom-capsule-preview'],
+      },
+    });
+
+    const skinPlugin = rep.plugins.find(p => p.id === 'custom-skin-plugin');
+    assert.deepEqual(skinPlugin?.detectedCapabilities, ['appearance']);
+    assert.equal(skinPlugin?.conflictCount, 1);
+
+    const helperPlugin = rep.plugins.find(p => p.id === 'my-palette-helper');
+    assert.equal(helperPlugin?.conflictCount, 0);
+    assert.equal(rep.summary.activeConflicts, 1);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('detectCodexCli discovers Codex Desktop App + models_cache.json and merges into catalog', () => {
+  const root = mkdtempSync(join(tmpdir(), 'agy-codex-desktop-'));
+  try {
+    const codexHome = join(root, '.codex');
+    mkdirSync(codexHome, { recursive: true });
+    writeFileSync(join(codexHome, 'auth.json'), '{"tokens":{}}', 'utf8');
+    writeFileSync(join(codexHome, 'models_cache.json'), JSON.stringify({
+      models: [
+        { slug: 'gpt-6.3-astra', display_name: 'GPT-6.3 Astra', visibility: 'list' },
+        { slug: 'gpt-6.2-sol', display_name: 'GPT-6.2 Sol', visibility: 'list' },
+        { slug: 'gpt-hidden', display_name: 'Hidden Model', visibility: 'hide' },
+      ],
+    }), 'utf8');
+
+    const pkgDir = join(root, 'Program Files', 'WindowsApps', 'OpenAI.Codex_26.1209.5187.0_x64__testpkg');
+    const desktopExe = join(pkgDir, 'app', 'resources', 'codex.exe');
+    if (process.platform === 'win32') {
+      mkdirSync(join(pkgDir, 'app', 'resources'), { recursive: true });
+      writeFileSync(desktopExe, '', 'utf8');
+    }
+    const tomlPkg = pkgDir.replace(/\\/g, '\\\\');
+    writeFileSync(
+      join(codexHome, 'config.toml'),
+      `notify = [ "${tomlPkg}\\\\app\\\\resources\\\\cua\\\\codex-computer-use.exe", "turn-ended" ]\n`,
+      'utf8',
+    );
+
+    const det = detectCodexCli({
+      home: root,
+      env: { PATH: '', LOCALAPPDATA: join(root, 'LocalApp'), APPDATA: join(root, 'Roaming'), CODEX_HOME: codexHome },
+    });
+    assert.equal(det.authReadyHint, true);
+    assert.deepEqual(det.cachedModels.map(m => m.id), ['gpt-6.3-astra', 'gpt-6.2-sol']);
+    if (process.platform === 'win32') {
+      assert.equal(det.installed, true);
+      assert.equal(det.source, 'desktop-app');
+      assert.equal(det.binPath, desktopExe);
+    }
+
+    const cat = buildUnifiedModelCatalog(null, { backend: 'codex-cli' }, { codexDetected: { ...det, installed: true } });
+    const ids = cat.models.filter(m => m.provider === 'codex-cli').map(m => m.id);
+    assert.equal(ids[0], 'default');
+    assert.ok(ids.includes('gpt-6.3-astra'));
+    assert.ok(ids.includes('gpt-6.2-sol'));
+    assert.ok(!ids.includes('gpt-hidden'));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('Issue #19 regression: .asar probes use original-fs/noAsar without locking file handles under Electron', () => {
+  // 1. rawFs provides sync primitives and withNoAsar safely sets & restores process.noAsar
+  assert.equal(typeof rawFs.existsSync, 'function');
+  assert.equal(typeof rawFs.statSync, 'function');
+  assert.equal(typeof rawFs.openSync, 'function');
+  assert.equal(typeof rawFs.readSync, 'function');
+  assert.equal(typeof rawFs.closeSync, 'function');
+
+  const hadPrev = Object.prototype.hasOwnProperty.call(process, 'noAsar');
+  const prevNoAsar = process.noAsar;
+  try {
+    delete process.noAsar;
+    assert.equal(withNoAsar(() => process.noAsar), true);
+    assert.equal(Object.prototype.hasOwnProperty.call(process, 'noAsar'), false);
+
+    assert.throws(() => withNoAsar(() => {
+      assert.equal(process.noAsar, true);
+      throw new Error('boom');
+    }), /boom/);
+    assert.equal(Object.prototype.hasOwnProperty.call(process, 'noAsar'), false);
+  } finally {
+    if (hadPrev) process.noAsar = prevNoAsar;
+    else delete process.noAsar;
+  }
+
+  // 2. Build a synthetic .asar containing package.json + DeepSeek DEFAULT_MODELS, parse both & verify immediate rename
+  const root = mkdtempSync(join(tmpdir(), 'agy-asar-i19-'));
+  try {
+    const asarFile = join(root, 'app.asar');
+    const pkgBytes = Buffer.from('{"version":"0.3.0-rc.1"}', 'utf8');
+    const dshBytes = Buffer.from("const DEFAULT_MODELS = [{ id: 'deepseek-chat', name: 'DeepSeek Chat' }];\n", 'utf8');
+    const treeJson = JSON.stringify({
+      files: {
+        'package.json': { size: pkgBytes.length, offset: '0' },
+        dsh: {
+          files: {
+            node_modules: {
+              files: {
+                '@deepseek-ai': {
+                  files: {
+                    'dsh-llm-deepseek': {
+                      files: {
+                        lib: {
+                          files: {
+                            'index.js': { size: dshBytes.length, offset: String(pkgBytes.length) },
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+    const metaBuf = Buffer.from(treeJson, 'utf8');
+    const pad = (4 - (metaBuf.length % 4)) % 4;
+    const paddedMeta = Buffer.concat([metaBuf, Buffer.alloc(pad)]);
+    const hdr = Buffer.alloc(16);
+    hdr.writeUInt32LE(4, 0);
+    hdr.writeUInt32LE(paddedMeta.length + 8, 4);
+    hdr.writeUInt32LE(paddedMeta.length + 4, 8);
+    hdr.writeUInt32LE(metaBuf.length, 12);
+    writeFileSync(asarFile, Buffer.concat([hdr, paddedMeta, pkgBytes, dshBytes]));
+
+    assert.equal(readPackageVersionFromAsar(asarFile), '0.3.0-rc.1');
+    const models = readNativeDshOfficialModels(asarFile);
+    assert.equal(models.length, 1);
+    assert.equal(models[0].id, 'deepseek-chat');
+
+    const moved = join(root, 'app.asar.moved');
+    renameSync(asarFile, moved);
+    assert.equal(existsSync(moved), true);
+
+    // 3. Entrypoints disable Electron virtual ASAR handling at startup
+    for (const rel of ['./server.mjs', '../../mcp/dsh_mcp_server.mjs', '../../hooks/ext_subagent_hook.mjs']) {
+      const src = readFileSync(new URL(rel, import.meta.url), 'utf8');
+      assert.match(src, /disableElectronAsar\(\)/, `${rel} must call disableElectronAsar()`);
+    }
+  } finally {
     rmSync(root, { recursive: true, force: true });
   }
 });

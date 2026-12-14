@@ -6,6 +6,7 @@ import { homedir } from 'node:os';
 import { basename, delimiter, dirname, join, resolve } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { pathToFileURL } from 'node:url';
+import { rawFs, withNoAsar } from './raw_fs.mjs';
 import { getConfigDir } from './settings.mjs';
 import {
   CODEX_DEFAULT_MODELS,
@@ -745,20 +746,22 @@ const nativeAsarModelsCache = new Map();
  */
 export function readNativeDshOfficialModels(appAsarPath = '') {
   const fp = String(appAsarPath || '').trim();
-  if (!fp || !existsSync(fp)) return [];
-  try {
-    const st = statSync(fp);
-    const cacheKey = `${fp}:${st.size}:${Math.trunc(st.mtimeMs)}`;
-    if (nativeAsarModelsCache.has(cacheKey)) return nativeAsarModelsCache.get(cacheKey);
-
-    const fd = openSync(fp, 'r');
+  if (!fp) return [];
+  return withNoAsar(() => {
+    if (!rawFs.existsSync(fp)) return [];
+    let fd = -1;
     try {
+      const st = rawFs.statSync(fp);
+      const cacheKey = `${fp}:${st.size}:${Math.trunc(st.mtimeMs)}`;
+      if (nativeAsarModelsCache.has(cacheKey)) return nativeAsarModelsCache.get(cacheKey);
+
+      fd = rawFs.openSync(fp, 'r');
       const hdr = Buffer.alloc(16);
-      if (readSync(fd, hdr, 0, 16, 0) < 16) return [];
+      if (rawFs.readSync(fd, hdr, 0, 16, 0) < 16) return [];
       const jsonLen = hdr.readUInt32LE(12);
       if (!jsonLen || jsonLen > 32 * 1024 * 1024) return [];
       const headerBuf = Buffer.alloc(jsonLen);
-      if (readSync(fd, headerBuf, 0, jsonLen, 16) < jsonLen) return [];
+      if (rawFs.readSync(fd, headerBuf, 0, jsonLen, 16) < jsonLen) return [];
       const baseOffset = 8 + hdr.readUInt32LE(4);
       const tree = JSON.parse(headerBuf.toString('utf8'));
       let node = tree;
@@ -768,7 +771,7 @@ export function readNativeDshOfficialModels(appAsarPath = '') {
       if (!node || !node.size) return [];
       const readLen = Math.min(Number(node.size), 12_000);
       const slice = Buffer.alloc(readLen);
-      readSync(fd, slice, 0, readLen, baseOffset + Number(node.offset));
+      rawFs.readSync(fd, slice, 0, readLen, baseOffset + Number(node.offset));
       const text = slice.toString('utf8');
       const blockMatch = /const\s+DEFAULT_MODELS\s*=\s*\[([\s\S]*?)\];/.exec(text);
       if (!blockMatch) return [];
@@ -790,12 +793,14 @@ export function readNativeDshOfficialModels(appAsarPath = '') {
       }
       nativeAsarModelsCache.set(cacheKey, parsed);
       return parsed;
+    } catch {
+      return [];
     } finally {
-      try { closeSync(fd); } catch {}
+      if (fd >= 0) {
+        try { rawFs.closeSync(fd); } catch {}
+      }
     }
-  } catch {
-    return [];
-  }
+  });
 }
 
 /**
@@ -1041,8 +1046,15 @@ export function buildUnifiedModelCatalog(dshCatalog, state = {}, { codexDetected
   );
   if (includeCodex) {
     const codexList = [];
-    if (codexDetected?.configuredModel) {
+    const defaultItem = CODEX_DEFAULT_MODELS.find(x => x.id === 'default');
+    if (defaultItem) codexList.push(defaultItem);
+    if (codexDetected?.configuredModel && !codexList.some(x => x.id === codexDetected.configuredModel)) {
       codexList.push({ id: codexDetected.configuredModel, name: `${codexDetected.configuredModel} (Codex 当前默认)` });
+    }
+    if (Array.isArray(codexDetected?.cachedModels)) {
+      for (const cm of codexDetected.cachedModels) {
+        if (!codexList.some(x => x.id === cm.id)) codexList.push(cm);
+      }
     }
     for (const cm of CODEX_DEFAULT_MODELS) {
       if (!codexList.some(x => x.id === cm.id)) codexList.push(cm);
@@ -1277,7 +1289,7 @@ export function resolveDesktopBundleFromPath(candidatePath) {
       : join(resourcesDir, 'runtime', 'cli', 'bin', 'dsh');
     const appAsarPath = join(resourcesDir, 'app.asar');
     const cliJsPath = join(appAsarPath, 'dsh', 'node_modules', '@deepseek-ai', 'dsh-desktop-host', 'lib', 'cli.js');
-    if (exePath && existsSync(exePath) && existsSync(appAsarPath) && existsSync(dshCmdPath)) {
+    if (exePath && existsSync(exePath) && withNoAsar(() => rawFs.existsSync(appAsarPath)) && existsSync(dshCmdPath)) {
       let version = '';
       try {
         const verFile = join(cur, 'version');
@@ -2690,11 +2702,17 @@ export function createExtSubagentManager({
               job.phase = 'responding';
               pushJobEvent(job, 'text', '生成回复', accumulatedText);
             } else if (it.type === 'error' && it.message) {
-              job.error = redactSecrets(String(it.message), allSecretsToRedact());
-              pushJobEvent(job, 'error', 'Codex 报错', job.error);
+              const errMsg = redactSecrets(String(it.message), allSecretsToRedact());
+              if (/^(?:Reconnecting\.\.\.|Falling back from WebSockets)/i.test(errMsg)) {
+                pushJobEvent(job, 'status', 'Codex 网络重连', errMsg);
+              } else {
+                job.error = errMsg;
+                pushJobEvent(job, 'error', 'Codex 报错', job.error);
+              }
             }
           } else if (ev.type === 'turn.completed') {
             sawFinal = true;
+            job.error = '';
             if (ev.usage && typeof ev.usage === 'object') {
               const cached = Number(ev.usage.cached_input_tokens) || 0;
               const inRaw = Number(ev.usage.input_tokens) || 0;
@@ -2705,9 +2723,13 @@ export function createExtSubagentManager({
               job.usage.totalTokens += inRaw + outTok;
             }
           } else if (ev.type === 'turn.failed' || ev.type === 'error') {
-            const msg = ev.error?.message || ev.message || 'Codex 执行失败';
-            job.error = redactSecrets(String(msg), allSecretsToRedact());
-            pushJobEvent(job, 'error', 'Codex 失败', job.error);
+            const msg = redactSecrets(String(ev.error?.message || ev.message || 'Codex 执行失败'), allSecretsToRedact());
+            if (ev.type === 'error' && /^Reconnecting\.\.\.|Falling back from WebSockets/i.test(msg)) {
+              pushJobEvent(job, 'status', 'Codex 网络重连', msg);
+            } else {
+              job.error = msg;
+              pushJobEvent(job, 'error', 'Codex 失败', job.error);
+            }
           }
           emitChanged(false);
         };

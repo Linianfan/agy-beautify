@@ -13,6 +13,9 @@ import {
   readExtSubagentState,
 } from '../sidecars/beautify_hub/ext_subagent.mjs';
 import { ensureLoopbackNoProxy } from '../sidecars/beautify_hub/loopback_fetch.mjs';
+import { disableElectronAsar } from '../sidecars/beautify_hub/raw_fs.mjs';
+
+disableElectronAsar();
 
 const SERVER_INFO = {
   name: 'agy-dsh-subagent',

@@ -6,6 +6,13 @@ import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { ZH_ATTR_PATTERNS, ZH_EXACT, ZH_PATTERNS } from './i18n_dict.mjs';
 import { ensureLoopbackNoProxy, loopbackFetch } from './loopback_fetch.mjs';
+import {
+  UI_EN_EXACT,
+  UI_EN_PATTERNS,
+  applyPluginDomLanguage,
+  resolveUiLanguage,
+  translatePluginUiText,
+} from './ui_i18n.mjs';
 
 const execFileAsync = promisify(execFile);
 const INSTANCE_TS = Date.now();
@@ -364,6 +371,88 @@ export function isForeignThemeStyle({
   return hasGlobalThemeTarget && hasVisualThemeOverride;
 }
 
+export function computeChatPopoverLayout({
+  viewportWidth = 1280,
+  viewportHeight = 800,
+  anchorRect = null,
+  inputBoxRect = null,
+  chatPaneRect = null,
+  rightPaneLefts = [],
+  preferredWidth = 360,
+  measuredWidth = 360,
+  measuredHeight = 320,
+  align = 'left-offset',
+  pad = 12,
+  minWidth = 240,
+} = {}) {
+  const vw = Math.max(260, Number(viewportWidth) || 1280);
+  const vh = Math.max(240, Number(viewportHeight) || 800);
+  const hardLeft = pad;
+
+  let safeRight = vw - pad;
+  if (chatPaneRect && chatPaneRect.width > 80 && chatPaneRect.right > pad + 80) {
+    safeRight = Math.min(safeRight, chatPaneRect.right - pad);
+  }
+  const refLeft = (inputBoxRect && inputBoxRect.width > 0)
+    ? inputBoxRect.left
+    : (anchorRect ? anchorRect.left : 0);
+  for (const paneLeft of rightPaneLefts) {
+    if (Number.isFinite(paneLeft) && paneLeft > 120 && paneLeft >= refLeft + 80) {
+      safeRight = Math.min(safeRight, paneLeft - pad);
+    }
+  }
+  const minRight = Math.min(vw - pad, hardLeft + minWidth);
+  safeRight = Math.min(vw - pad, Math.max(minRight, safeRight));
+
+  const maxWidth = Math.max(Math.min(minWidth, Math.floor(vw - pad * 2)), Math.floor(safeRight - hardLeft));
+  const effectiveWidth = Math.min(Math.max(1, Number(measuredWidth) || preferredWidth), maxWidth);
+  const effectiveHeight = Math.max(1, Number(measuredHeight) || 200);
+  const chatLeft = (chatPaneRect && chatPaneRect.width > 80 && chatPaneRect.left >= 0)
+    ? Math.max(hardLeft, chatPaneRect.left + 8)
+    : hardLeft;
+
+  let preferredLeft;
+  if (align === 'center') {
+    preferredLeft = anchorRect
+      ? (anchorRect.left + anchorRect.width / 2 - effectiveWidth / 2)
+      : (chatLeft + (safeRight - chatLeft - effectiveWidth) / 2);
+  } else if (align === 'input-left') {
+    preferredLeft = (inputBoxRect && inputBoxRect.width > 0)
+      ? Math.max(inputBoxRect.left + 4, (anchorRect?.left ?? inputBoxRect.left) - 8)
+      : (anchorRect?.left ?? chatLeft);
+  } else {
+    preferredLeft = anchorRect
+      ? (anchorRect.left - 24)
+      : (chatLeft + (safeRight - chatLeft - effectiveWidth) / 2);
+  }
+
+  // Prefer keeping the popover inside the chat column; when a right-side WebContentsView pane
+  // makes the chat column narrower than the popover, allow shifting left over the renderer DOM sidebar.
+  const minLeft = effectiveWidth <= (safeRight - chatLeft) ? chatLeft : hardLeft;
+  const maxLeft = Math.max(minLeft, safeRight - effectiveWidth);
+  const left = Math.round(Math.max(minLeft, Math.min(maxLeft, preferredLeft)));
+
+  let anchorTop;
+  if (align === 'input-left') {
+    anchorTop = (inputBoxRect && inputBoxRect.height > 0 && anchorRect)
+      ? Math.min(anchorRect.top, inputBoxRect.top)
+      : (anchorRect?.top ?? vh - 90);
+  } else {
+    anchorTop = (inputBoxRect && inputBoxRect.height > 0)
+      ? inputBoxRect.top
+      : (anchorRect ? anchorRect.top : vh - 90);
+  }
+  const top = Math.round(Math.max(pad, Math.min(vh - effectiveHeight - pad, anchorTop - effectiveHeight - 10)));
+
+  return {
+    left,
+    top,
+    maxWidth,
+    safeRight: Math.round(safeRight),
+    isNarrow: maxWidth < 400,
+  };
+}
+
 function pageInstallBeautifyRuntime(
   owner,
   hash,
@@ -375,6 +464,12 @@ function pageInstallBeautifyRuntime(
   inspectQueuedItemIsCompactFn,
   evaluateAutoCompactGuardFn,
   isForeignThemeStyleFn,
+  computeChatPopoverLayoutFn,
+  uiEnExact,
+  uiEnPatterns,
+  resolveUiLanguageFn,
+  translatePluginUiTextFn,
+  applyPluginDomLanguageFn,
 ) {
   if (globalThis.__agyBeautifyRuntime?.owner > owner) return 'superseded';
   if (globalThis.__agyBeautifyRuntime?.owner === owner && globalThis.__agyBeautifyRuntime?.hash === hash) return true;
@@ -392,6 +487,31 @@ function pageInstallBeautifyRuntime(
   let telemetry = null;
   let disposed = false;
   const isFreshHold = () => Boolean(settings._freshInstallHold && !settings.onboardingCompleted);
+
+  const getUiLang = () => resolveUiLanguageFn(settings);
+  const isEnUi = () => getUiLang() === 'en';
+  const uiTr = (zh, en) => (isEnUi() ? en : zh);
+  const trUiStr = str => translatePluginUiTextFn(str, getUiLang(), uiEnExact, uiEnPatterns);
+  const plugOrigText = new WeakMap();
+  const plugOrigAttr = new WeakMap();
+  const plugLastText = new WeakMap();
+  const plugLastAttr = new WeakMap();
+  const localizeOwnRoot = root => {
+    if (!root) return;
+    applyPluginDomLanguageFn(root, getUiLang(), uiEnExact, uiEnPatterns, plugOrigText, plugOrigAttr, translatePluginUiTextFn, plugLastText, plugLastAttr);
+  };
+  const STUDIO_PRESET_KEYS = new Set([
+    'themeMode',
+    'themeSkin',
+    'glassStyle',
+    'glassStrength',
+    'readingSurface',
+    'wallpaperId',
+    'wallpaperOpacity',
+    'wallpaperScrim',
+    'wallpaperBlur',
+    'wallpaperPosition',
+  ]);
 
   const nativeBodyClasses = {
     dark: document.body.classList.contains('dark'),
@@ -527,7 +647,7 @@ function pageInstallBeautifyRuntime(
   const onWindowResize = () => {
     if (!disposed) {
       syncTitleBarOverlay(false);
-      if (dshDrawerHost) repositionDshDrawer();
+      repositionOpenPopovers();
     }
   };
   window.addEventListener('resize', onWindowResize);
@@ -563,6 +683,7 @@ function pageInstallBeautifyRuntime(
   let toastTimer = null;
   const showToast = (msg, isError = false) => {
     if (disposed || !msg) return;
+    const shownMsg = trUiStr(msg);
     if (!toastHost || !toastHost.isConnected) {
       toastHost = document.createElement('div');
       toastHost.id = 'agy-beautify-toast-host';
@@ -574,7 +695,7 @@ function pageInstallBeautifyRuntime(
     const root = toastHost.shadowRoot;
     root.innerHTML = '';
     const box = document.createElement('div');
-    box.textContent = msg;
+    box.textContent = shownMsg;
     box.style.cssText = [
       'font-family:system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif',
       'font-size:12px',
@@ -606,6 +727,7 @@ function pageInstallBeautifyRuntime(
   const syncNoTunNoticeBanner = () => {
     const px = telemetry?.proxy;
     const shouldShow = !disposed
+      && settings.noTunEnabled === true
       && settings.noTunModuleEnabled !== false
       && Boolean(settings.onboardingCompleted)
       && (px?.platform === 'win32' || px?.platform === 'darwin' || px?.platform === 'linux')
@@ -623,7 +745,7 @@ function pageInstallBeautifyRuntime(
     const isMac = px.platform === 'darwin';
     const isLinux = px.platform === 'linux';
     const smChecked = Boolean(px.startMenuShortcutEnabled ?? settings.noTunStartMenuShortcut);
-    const sig = `${dark}:${pxUrl}:${px.tun?.active ? 1 : 0}:${smChecked ? 1 : 0}:${px.startMenuShortcut ? 1 : 0}`;
+    const sig = `${getUiLang()}:${dark}:${pxUrl}:${px.tun?.active ? 1 : 0}:${smChecked ? 1 : 0}:${px.startMenuShortcut ? 1 : 0}`;
     if (noTunNoticeHost?.isConnected && sig === noTunNoticeSig) return;
     noTunNoticeSig = sig;
     if (!noTunNoticeHost || !noTunNoticeHost.isConnected) {
@@ -719,14 +841,15 @@ function pageInstallBeautifyRuntime(
     rsBtn.onclick = () => {
       if (!armed) {
         armed = true;
-        rsBtn.textContent = '确认重启进入免 TUN？';
+        rsBtn.textContent = uiTr('确认重启进入免 TUN？', 'Confirm No-TUN Restart?');
         showToast('再次点击按钮将重启 Antigravity 进入免 TUN 模式');
         return;
       }
-      rsBtn.textContent = '正在重启...';
+      rsBtn.textContent = uiTr('正在重启...', 'Restarting...');
       rsBtn.disabled = true;
       invokeSidecar({ action: 'proxyRestart' });
     };
+    localizeOwnRoot(shadow);
   };
 
   // ---------------- Module 5: Humanized Theme + Liquid Glass + Wallpaper Engine ----------------
@@ -2011,7 +2134,7 @@ function pageInstallBeautifyRuntime(
   }
   const origTextMap = new WeakMap();
   const origAttrMap = new WeakMap();
-  const agyOwnUiSel = '#agy-beautify-model-host, #agy-beautify-studio-host, #agy-beautify-capsule-host, #agy-beautify-dsh-host, #agy-beautify-dsh-drawer-host, #agy-beautify-menu-host, #agy-beautify-toast-host, #agy-beautify-monitor-nav, #agy-beautify-monitor-overlay, #agy-beautify-sidebar-dock, .agy-office-preview-host, .agy-thought-stream-host';
+  const agyOwnUiSel = '#agy-beautify-model-host, #agy-beautify-studio-host, #agy-beautify-capsule-host, #agy-beautify-dsh-host, #agy-beautify-dsh-drawer-host, #agy-beautify-menu-host, #agy-beautify-toast-host, #agy-beautify-monitor-nav, #agy-beautify-monitor-overlay, #agy-beautify-sidebar-dock, .agy-office-preview-host, .agy-thought-stream-host, #agy-beautify-wizard-host, #agy-beautify-notun-notice';
   // Text walker skips user content, code/file viewers, editors, project folder names, and inputs
   const i18nTextSkipSelector = `style, script, noscript, [data-testid="planner-response-text"], [data-testid="user-message-content"], [data-testid="project-header"], [data-testid="artifact-row"], .file-viewer-root, .monaco-editor, .cm-editor, .xterm, code, pre, textarea, input, [contenteditable="true"], ${agyOwnUiSel}`;
   // Attribute walker must NOT skip input/textarea/[contenteditable="true"] so placeholders & aria-labels translate!
@@ -2274,12 +2397,118 @@ function pageInstallBeautifyRuntime(
   let modelPopoverHost = null;
   let allowNativeModelMenuUntil = 0;
   let suppressTriggerClickUntil = 0;
+  let activeModelReposition = null;
+  let popoverResizeObserver = null;
+  let popoverResizeRaf = 0;
+
+  const collectChatPopoverGeometry = (anchorEl, explicitInputBox = null) => {
+    const ibEl = explicitInputBox || anchorEl?.closest?.('[data-testid="agent-input-box"]') || findMainComposerBox();
+    const chatEl = anchorEl?.closest?.('[data-testid="conversation-view"], [data-main-content-body]')
+      || ibEl?.closest?.('[data-testid="conversation-view"], [data-main-content-body]')
+      || document.querySelector('[data-testid="conversation-view"]')
+      || document.querySelector('[data-main-content-body]');
+    const anchorRect = anchorEl?.getBoundingClientRect?.() || null;
+    const inputBoxRect = ibEl?.getBoundingClientRect?.() || null;
+    const chatPaneRect = chatEl?.getBoundingClientRect?.() || null;
+    const rightPaneLefts = [];
+    for (const el of document.querySelectorAll('.browser-hole-opaque, [data-side-panel-body], [data-side-panel-strip], [data-testid="aux-pane-split"]')) {
+      if ((ibEl && el.contains(ibEl)) || (anchorEl && el.contains(anchorEl))) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width > 40 && r.height > 40 && r.left > 120) rightPaneLefts.push(r.left);
+    }
+    return { anchorRect, inputBoxRect, chatPaneRect, rightPaneLefts, chatEl, ibEl };
+  };
+
+  const applyBoundedPopoverPosition = (box, {
+    anchorEl = null,
+    inputBoxEl = null,
+    preferredWidth = 360,
+    align = 'left-offset',
+    pad = 12,
+    minWidth = 240,
+    narrowAttr = false,
+  } = {}) => {
+    if (!box) return null;
+    const geo = collectChatPopoverGeometry(anchorEl, inputBoxEl);
+    const layout1 = computeChatPopoverLayoutFn({
+      viewportWidth: window.innerWidth,
+      viewportHeight: window.innerHeight,
+      anchorRect: geo.anchorRect,
+      inputBoxRect: geo.inputBoxRect,
+      chatPaneRect: geo.chatPaneRect,
+      rightPaneLefts: geo.rightPaneLefts,
+      preferredWidth,
+      measuredWidth: preferredWidth,
+      measuredHeight: 320,
+      align,
+      pad,
+      minWidth,
+    });
+    box.style.maxWidth = `${layout1.maxWidth}px`;
+    if (narrowAttr) box.toggleAttribute('data-narrow', Boolean(layout1.isNarrow));
+    const br = box.getBoundingClientRect();
+    const layout2 = computeChatPopoverLayoutFn({
+      viewportWidth: window.innerWidth,
+      viewportHeight: window.innerHeight,
+      anchorRect: geo.anchorRect,
+      inputBoxRect: geo.inputBoxRect,
+      chatPaneRect: geo.chatPaneRect,
+      rightPaneLefts: geo.rightPaneLefts,
+      preferredWidth,
+      measuredWidth: br.width || preferredWidth,
+      measuredHeight: br.height || 260,
+      align,
+      pad,
+      minWidth,
+    });
+    box.style.left = `${layout2.left}px`;
+    box.style.top = `${layout2.top}px`;
+    return layout2;
+  };
+
+  const repositionOpenPopovers = () => {
+    if (dshDrawerHost) repositionDshDrawer();
+    if (studioPopoverHost) repositionStudio();
+    if (modelPopoverHost && activeModelReposition) activeModelReposition();
+  };
+
+  const detachPopoverResizeObserver = () => {
+    if (popoverResizeRaf) { cancelAnimationFrame(popoverResizeRaf); popoverResizeRaf = 0; }
+    if (popoverResizeObserver) {
+      popoverResizeObserver.disconnect();
+      popoverResizeObserver = null;
+    }
+  };
+
+  const attachPopoverResizeObserver = () => {
+    if (disposed || typeof ResizeObserver !== 'function') return;
+    detachPopoverResizeObserver();
+    popoverResizeObserver = new ResizeObserver(() => {
+      if (popoverResizeRaf) return;
+      popoverResizeRaf = requestAnimationFrame(() => {
+        popoverResizeRaf = 0;
+        if (!disposed) repositionOpenPopovers();
+      });
+    });
+    const geo = collectChatPopoverGeometry(dshPillHost || capsuleHost);
+    for (const target of [
+      geo.chatEl,
+      geo.ibEl,
+      document.body,
+      document.querySelector('[data-side-panel-body]'),
+      document.querySelector('.browser-hole-opaque'),
+    ]) {
+      if (target) try { popoverResizeObserver.observe(target); } catch {}
+    }
+  };
 
   const syncPopoverFlag = () => {
     if (modelPopoverHost || studioPopoverHost || dshDrawerHost) {
       document.documentElement.setAttribute('data-agy-beautify-popover-open', '1');
+      attachPopoverResizeObserver();
     } else {
       document.documentElement.removeAttribute('data-agy-beautify-popover-open');
+      detachPopoverResizeObserver();
     }
   };
 
@@ -2288,6 +2517,7 @@ function pageInstallBeautifyRuntime(
       modelPopoverHost.remove();
       modelPopoverHost = null;
     }
+    activeModelReposition = null;
     document.removeEventListener('pointerdown', onModelOutsideDown, true);
     document.removeEventListener('keydown', onModelKeyDown, true);
     syncPopoverFlag();
@@ -2348,6 +2578,7 @@ function pageInstallBeautifyRuntime(
       .card {
         position: fixed;
         width: 262px;
+        max-width: calc(100vw - 20px);
         pointer-events: auto;
         border-radius: 19px;
         padding: 11px 13px 11px;
@@ -2792,20 +3023,22 @@ function pageInstallBeautifyRuntime(
         list.appendChild(nativeBtn);
         card.appendChild(list);
       }
+      localizeOwnRoot(shadow);
     };
 
     const repositionCard = () => {
-      const tr = trigger.getBoundingClientRect();
-      const inputBox = trigger.closest('[data-testid="agent-input-box"]') || document.querySelector('[data-testid="agent-input-box"]');
-      const ir = inputBox?.getBoundingClientRect();
-      const cr = card.getBoundingClientRect();
-      const anchorTop = ir && ir.height > 0 ? Math.min(tr.top, ir.top) : tr.top;
-      const preferredLeft = ir && ir.width > 0 ? Math.max(ir.left + 4, tr.left - 8) : tr.left;
-      const left = Math.max(10, Math.min(window.innerWidth - cr.width - 10, preferredLeft));
-      const top = Math.max(10, anchorTop - cr.height - 10);
-      card.style.left = `${Math.round(left)}px`;
-      card.style.top = `${Math.round(top)}px`;
+      if (!modelPopoverHost || !card.isConnected) return;
+      const inputBox = trigger.closest('[data-testid="agent-input-box"]') || findMainComposerBox();
+      applyBoundedPopoverPosition(card, {
+        anchorEl: trigger,
+        inputBoxEl: inputBox,
+        preferredWidth: 262,
+        align: 'input-left',
+        pad: 10,
+        minWidth: 220,
+      });
     };
+    activeModelReposition = repositionCard;
 
     shadow.append(style, card);
     document.documentElement.appendChild(modelPopoverHost);
@@ -3358,8 +3591,10 @@ function pageInstallBeautifyRuntime(
       .studio {
         position: fixed;
         width: 342px;
+        max-width: calc(100vw - 20px);
         max-height: calc(100vh - 72px);
         overflow-y: auto;
+        overflow-x: hidden;
         pointer-events: auto;
         border-radius: 20px;
         padding: 11px 13px 12px;
@@ -3705,9 +3940,10 @@ function pageInstallBeautifyRuntime(
     // Unified real-time local applier so EVERY button inside Quick Studio takes effect in <16ms!
     const applyLocalPatch = (patch, presetId = null) => {
       const prevZh = settings.autoChinese;
+      const prevUiLang = getUiLang();
       const next = { ...settings, ...patch };
       if (presetId !== null) next.activePreset = presetId;
-      else if (!('activePreset' in patch)) next.activePreset = 'custom';
+      else if (!('activePreset' in patch) && Object.keys(patch).some(k => STUDIO_PRESET_KEYS.has(k))) next.activePreset = 'custom';
       settings = next;
 
       // Instant wallpaper resolution from in-memory cache / built-in SVG catalog
@@ -3731,12 +3967,16 @@ function pageInstallBeautifyRuntime(
       if (settings.geminiModelPicker === false && modelPopoverHost) closeModelPopover();
 
       applyWallpaperAndTheme();
-      syncContextCapsule();
-      updateMonitorNavVisual();
-      syncSidebarDock(true);
-      if (monitorOpen) renderMonitorOverlay(true);
-      renderStudioContent();
-      repositionStudio();
+      if (getUiLang() !== prevUiLang) {
+        refreshAllOwnUiForLanguage();
+      } else {
+        syncContextCapsule();
+        updateMonitorNavVisual();
+        syncSidebarDock(true);
+        if (monitorOpen) renderMonitorOverlay(true);
+        renderStudioContent();
+        repositionStudio();
+      }
     };
 
     const pushSetting = patch => {
@@ -4058,8 +4298,16 @@ function pageInstallBeautifyRuntime(
         p.onclick = () => pushSetting({ [k]: !on });
         checks.appendChild(p);
       }
+      const langPill = document.createElement('button');
+      langPill.type = 'button';
+      langPill.className = 'chk-pill' + (s.uiLanguage && s.uiLanguage !== 'auto' ? ' on' : '');
+      langPill.setAttribute('data-i18n-skip', '1');
+      langPill.textContent = isEnUi() ? '🌐 中文' : '🌐 EN';
+      langPill.title = isEnUi() ? 'Switch plugin UI to Simplified Chinese' : 'Switch plugin UI to English';
+      langPill.onclick = () => pushSetting({ uiLanguage: isEnUi() ? 'zh-CN' : 'en' });
+      checks.appendChild(langPill);
       const pxSnap = telemetry?.proxy;
-      if (pxSnap && s.noTunModuleEnabled !== false) {
+      if (pxSnap && s.noTunModuleEnabled !== false && (pxSnap.enabled || pxSnap.running?.injected)) {
         const pxPill = document.createElement('button');
         pxPill.type = 'button';
         const pxLive = Boolean(pxSnap.running?.injected);
@@ -4241,6 +4489,7 @@ function pageInstallBeautifyRuntime(
       uFoot.appendChild(actLink);
       box.appendChild(uFoot);
     }
+    localizeOwnRoot(shadow);
     if (isFirstMount) repositionStudio();
   };
 
@@ -4259,23 +4508,20 @@ function pageInstallBeautifyRuntime(
       fill.style.width = `${pct}%`;
       fill.style.background = pct > thresh ? 'linear-gradient(90deg,#f59e0b,#ef4444)' : 'linear-gradient(90deg,#2563eb,#38bdf8)';
     }
-    if (lbl) lbl.textContent = `${pct}%${telemetry?.context?.compacted ? ' (已压缩)' : ''}`;
+    if (lbl) lbl.textContent = `${pct}%${telemetry?.context?.compacted ? uiTr(' (已压缩)', ' (compacted)') : ''}`;
   };
 
   const repositionStudio = () => {
     if (!studioPopoverHost) return;
     const box = studioPopoverHost.shadowRoot?.querySelector('.studio');
     if (!box) return;
-    const anchor = studioAnchorEl || capsuleHost;
-    const ar = anchor?.getBoundingClientRect();
-    const ib = document.querySelector('[data-testid="agent-input-box"]')?.getBoundingClientRect();
-    const br = box.getBoundingClientRect();
-    const anchorTop = ib && ib.height > 0 ? ib.top : (ar ? ar.top : window.innerHeight - 90);
-    const preferredLeft = ar ? (ar.left + ar.width / 2 - br.width / 2) : (window.innerWidth / 2 - br.width / 2);
-    const left = Math.max(10, Math.min(window.innerWidth - br.width - 10, preferredLeft));
-    const top = Math.max(10, anchorTop - br.height - 10);
-    box.style.left = `${Math.round(left)}px`;
-    box.style.top = `${Math.round(top)}px`;
+    applyBoundedPopoverPosition(box, {
+      anchorEl: studioAnchorEl || capsuleHost,
+      preferredWidth: 342,
+      align: 'center',
+      pad: 10,
+      minWidth: 240,
+    });
   };
 
   const toggleStudioPopover = anchorEl => {
@@ -4353,14 +4599,15 @@ function pageInstallBeautifyRuntime(
       g.windows.map(w => `${g.name} · ${w.label}: ${w.pct}%${w.resetTime ? ' · ' + fmtResetTime(w.resetTime, false) : (w.pct >= 100 ? ' · 满额' : '')}`),
     );
     const pillTitle = [
-      '点击打开 AGY Beautify 美化与用量快捷面板' + (ctx?.compacted ? '（当前上下文已压缩）' : ''),
-      ...resetTipLines,
+      uiTr('点击打开 AGY Beautify 美化与用量快捷面板', 'Click to open AGY Beautify Quick Studio & Usage')
+        + (ctx?.compacted ? uiTr('（当前上下文已压缩）', ' (context compacted)') : ''),
+      ...resetTipLines.map(trUiStr),
     ].join('\n');
     const useCompact = settings.compactCapsule === 'compact'
       || (settings.compactCapsule !== 'full' && hasSiblingAgyCapsule(footer));
     const skin = settings.themeSkin || 'default';
     const activeFont = getActiveFontPack();
-    const capSig = `${dark}:${skin}:${activeFont.key}:${settings.customFontFamily || ''}:${glassStyle}:${pct}:${ctx?.compacted ? 1 : 0}:${ctx?.usedContext || 0}:${ctx?.speedTokPerSec || ''}:${quotaPct}:${resetShort}:${useCompact}:${settings.showQuotaInFooter !== false}`;
+    const capSig = `${getUiLang()}:${dark}:${skin}:${activeFont.key}:${settings.customFontFamily || ''}:${glassStyle}:${pct}:${ctx?.compacted ? 1 : 0}:${ctx?.usedContext || 0}:${ctx?.speedTokPerSec || ''}:${quotaPct}:${resetShort}:${useCompact}:${settings.showQuotaInFooter !== false}`;
     if (capSig === lastCapsuleSig) return;
     lastCapsuleSig = capSig;
 
@@ -4435,6 +4682,7 @@ function pageInstallBeautifyRuntime(
         toggleStudioPopover(capsuleHost);
       };
     }
+    localizeOwnRoot(shadow);
   };
 
   // ---------------- Module 13: Conversation-Attached External CLI Subagent Control Window ----------------
@@ -4804,16 +5052,14 @@ function pageInstallBeautifyRuntime(
     if (!dshDrawerHost) return;
     const box = dshDrawerHost.shadowRoot?.querySelector('.dsh-win');
     if (!box) return;
-    const anchor = dshPillHost || capsuleHost;
-    const ar = anchor?.getBoundingClientRect();
-    const ib = document.querySelector('[data-testid="agent-input-box"]')?.getBoundingClientRect();
-    const br = box.getBoundingClientRect();
-    const anchorTop = ib && ib.height > 0 ? ib.top : (ar ? ar.top : window.innerHeight - 90);
-    const preferredLeft = ar ? (ar.left - 24) : (window.innerWidth / 2 - br.width / 2);
-    const left = Math.max(12, Math.min(window.innerWidth - br.width - 12, preferredLeft));
-    const top = Math.max(12, anchorTop - br.height - 10);
-    box.style.left = `${Math.round(left)}px`;
-    box.style.top = `${Math.round(top)}px`;
+    applyBoundedPopoverPosition(box, {
+      anchorEl: dshPillHost || capsuleHost,
+      preferredWidth: 446,
+      align: 'left-offset',
+      pad: 12,
+      minWidth: 260,
+      narrowAttr: true,
+    });
   };
 
   const updateDshDrawerDynamicBody = () => {
@@ -4840,6 +5086,7 @@ function pageInstallBeautifyRuntime(
       : (Array.isArray(ext.recentJobs) ? ext.recentJobs : []);
 
     const bodySig = JSON.stringify([
+      getUiLang(),
       convId, effOn, ext.globalEnabled, ext.backend, ext.effectiveBackend, ext.dshModelKey, ext.modelRoutingPolicy,
       ext.orchestrationMode, ext.autoSessionReuse, ext.warmSessions, ext.convStats,
       ext.permissionMode, ext.maxConcurrent, ext.cooldownSec, ext.circuitBreakers,
@@ -5118,6 +5365,7 @@ function pageInstallBeautifyRuntime(
         insertTextToMainComposer(text, '✓ 已将外部子代理结论填入当前对话框，按回车即可交给主模型验收');
       };
     }
+    localizeOwnRoot(shadow);
     repositionDshDrawer();
   };
 
@@ -5153,15 +5401,15 @@ function pageInstallBeautifyRuntime(
       <style>
         * { box-sizing: border-box; }
         .dsh-win {
-          position: fixed; width: 446px; max-width: calc(100vw - 24px); max-height: min(600px, calc(100vh - 104px));
-          display: flex; flex-direction: column; pointer-events: auto;
+          position: fixed; width: 446px; min-width: 0; max-width: calc(100vw - 24px); max-height: min(600px, calc(100vh - 104px));
+          display: flex; flex-direction: column; pointer-events: auto; overflow-x: hidden;
           background: ${bg}; color: ${fg}; border: ${isPixel ? '2px' : '1px'} solid ${border};
           border-radius: ${rad}; padding: 11px 12px; font-family: ${activeFont.ui}; font-size: 12px;
           backdrop-filter: ${isPixel ? 'none' : 'blur(20px) saturate(165%)'};
           box-shadow: ${isPixel ? '4px 4px 0 #071d07' : '0 18px 46px rgba(0,0,0,0.42)'};
         }
-        .hdr { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 8px; }
-        .hdr-l { display: flex; align-items: center; gap: 6px; min-width: 0; }
+        .hdr { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 8px; flex-wrap: wrap; }
+        .hdr-l { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1 1 auto; }
         .hdr-title { font-weight: 700; font-size: 12.5px; white-space: nowrap; }
         .conv-tag { font-size: 10px; padding: 1.5px 6px; border-radius: 999px; background: ${cardBg}; border: 1px solid ${border}; color: ${muted}; }
         .hdr-r { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
@@ -5172,11 +5420,12 @@ function pageInstallBeautifyRuntime(
         .pill-st.run { background: rgba(56,189,248,0.22); color: #38bdf8; }
         .pill-st.off { background: rgba(148,163,184,0.18); color: ${muted}; }
         .pill-st.err { background: rgba(248,113,113,0.22); color: #f87171; }
-        .body { overflow-y: auto; flex: 1; min-height: 0; padding-right: 2px; }
+        .body { overflow-y: auto; overflow-x: hidden; flex: 1; min-height: 0; padding-right: 2px; }
         .switch-card {
-          display: flex; align-items: center; justify-content: space-between; gap: 10px;
+          display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
           padding: 8px 10px; border-radius: 10px; background: ${cardBg}; border: 1px solid ${border}; margin-bottom: 7px;
         }
+        .switch-card > div:first-child { min-width: 0; flex: 1 1 160px; }
         .switch-card.on { border-color: rgba(52,211,153,0.52); background: rgba(16,185,129,0.09); }
         .sw-title { font-weight: 700; font-size: 11.5px; }
         .sw-sub { font-size: 10.2px; color: ${muted}; margin-top: 2px; line-height: 1.35; }
@@ -5187,22 +5436,22 @@ function pageInstallBeautifyRuntime(
         .toggle input:checked + .track { background: #10b981; }
         .toggle input:checked + .track:before { transform: translateX(17px); }
         .model-box { padding: 7px 8px; border-radius: 9px; background: ${cardBg}; border: 1px solid ${border}; margin-bottom: 7px; }
-        .model-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 5px; }
+        .model-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 5px; flex-wrap: wrap; }
         .model-lbl { font-size: 10.5px; font-weight: 700; color: ${muted}; white-space: nowrap; }
         .sel { width: 100%; border: 1px solid ${border}; background: ${bg}; color: ${fg}; border-radius: 7px; padding: 5px 7px; font-size: 11px; font-family: inherit; outline: none; }
         .row-bar { display: flex; align-items: center; justify-content: space-between; gap: 5px; margin-bottom: 7px; flex-wrap: wrap; }
         .role-strip { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 7px; flex-wrap: wrap; }
-        .grp { display: inline-flex; gap: 2.5px; padding: 2px; border-radius: 8px; background: ${cardBg}; border: 1px solid ${border}; }
+        .grp { display: inline-flex; gap: 2.5px; padding: 2px; border-radius: 8px; background: ${cardBg}; border: 1px solid ${border}; flex-wrap: wrap; max-width: 100%; }
         .chip { border: 0; background: transparent; color: ${muted}; padding: 2.5px 6px; border-radius: 6px; font-size: 10.2px; font-weight: 600; cursor: pointer; font-family: inherit; white-space: nowrap; }
         .chip.active { background: ${accent}; color: #fff; }
-        .auth-bar { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 5px 8px; border-radius: 8px; background: ${cardBg}; border: 1px solid ${border}; margin-bottom: 7px; }
-        .auth-txt { font-size: 10.2px; color: ${muted}; line-height: 1.35; }
-        .auth-acts, .job-acts { display: flex; gap: 4px; flex-shrink: 0; align-items: center; }
-        .brk-bar { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 5px 8px; border-radius: 8px; background: rgba(239,68,68,0.14); border: 1px solid rgba(248,113,113,0.5); font-size: 10.5px; color: #fca5a5; margin-bottom: 7px; }
+        .auth-bar { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 5px 8px; border-radius: 8px; background: ${cardBg}; border: 1px solid ${border}; margin-bottom: 7px; flex-wrap: wrap; }
+        .auth-txt { font-size: 10.2px; color: ${muted}; line-height: 1.35; min-width: 0; flex: 1 1 140px; }
+        .auth-acts, .job-acts { display: flex; gap: 4px; flex-shrink: 0; align-items: center; flex-wrap: wrap; }
+        .brk-bar { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 5px 8px; border-radius: 8px; background: rgba(239,68,68,0.14); border: 1px solid rgba(248,113,113,0.5); font-size: 10.5px; color: #fca5a5; margin-bottom: 7px; flex-wrap: wrap; }
         .mon-box { padding: 7px 8px; border-radius: 9px; background: ${cardBg}; border: 1px solid ${border}; margin-bottom: 7px; }
-        .mon-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 5px; }
+        .mon-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 5px; flex-wrap: wrap; }
         .mon-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
-        .mon-cell { padding: 4.5px 6px; border-radius: 7px; background: ${dark ? 'rgba(99,102,241,0.10)' : 'rgba(99,102,241,0.07)'}; border: 1px solid rgba(99,102,241,0.32); }
+        .mon-cell { padding: 4.5px 6px; border-radius: 7px; background: ${dark ? 'rgba(99,102,241,0.10)' : 'rgba(99,102,241,0.07)'}; border: 1px solid rgba(99,102,241,0.32); min-width: 0; }
         .mon-cell.dsh { background: ${dark ? 'rgba(16,185,129,0.10)' : 'rgba(16,185,129,0.07)'}; border-color: rgba(52,211,153,0.35); }
         .mon-k { font-size: 9.6px; color: ${muted}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .mon-v { font-size: 10.8px; font-weight: 700; margin-top: 1.5px; }
@@ -5222,18 +5471,23 @@ function pageInstallBeautifyRuntime(
         .empty { font-size: 10.8px; color: ${muted}; padding: 10px 8px; text-align: center; line-height: 1.5; border: 1px dashed ${border}; border-radius: 9px; }
         .job { padding: 7px 9px; border-radius: 9px; background: ${cardBg}; border: 1px solid ${border}; }
         .job.running { border-color: rgba(56,189,248,0.62); }
-        .job-h { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-weight: 700; font-size: 10.8px; }
+        .job-h { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-weight: 700; font-size: 10.8px; flex-wrap: wrap; }
         .job-m { font-size: 10.2px; color: ${muted}; margin-top: 2px; word-break: break-word; }
         .job-meta { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 10px; color: ${muted}; margin-top: 4px; flex-wrap: wrap; }
         .logs { margin-top: 5px; padding: 5px 7px; border-radius: 6px; background: ${dark ? 'rgba(0,0,0,0.32)' : 'rgba(15,23,42,0.05)'}; font-family: ${activeFont.mono}; font-size: 9.8px; max-height: 86px; overflow-y: auto; line-height: 1.4; }
         .ev { margin-bottom: 2px; word-break: break-word; }
         .ev.err, .fin.err { color: #f87171; }
         .fin { margin-top: 5px; padding: 5px 7px; border-radius: 6px; background: ${dark ? 'rgba(255,255,255,0.04)' : '#fff'}; border: 1px solid ${border}; font-size: 10.4px; max-height: 98px; overflow-y: auto; white-space: pre-wrap; word-break: break-word; line-height: 1.4; }
-        .resume-bar { display: none; align-items: center; justify-content: space-between; gap: 6px; margin-top: 6px; padding: 4px 7px; border-radius: 7px; background: rgba(56,189,248,0.12); border: 1px solid rgba(56,189,248,0.35); font-size: 10.2px; }
-        .foot { display: flex; gap: 6px; margin-top: 7px; padding-top: 7px; border-top: 1px solid ${border}; }
-        .foot input { flex: 1; min-width: 0; border: 1px solid ${border}; background: ${cardBg}; color: ${fg}; border-radius: 8px; padding: 5px 8px; font-size: 11px; font-family: inherit; outline: none; }
+        .resume-bar { display: none; align-items: center; justify-content: space-between; gap: 6px; margin-top: 6px; padding: 4px 7px; border-radius: 7px; background: rgba(56,189,248,0.12); border: 1px solid rgba(56,189,248,0.35); font-size: 10.2px; flex-wrap: wrap; }
+        .foot { display: flex; gap: 6px; margin-top: 7px; padding-top: 7px; border-top: 1px solid ${border}; flex-wrap: wrap; align-items: center; }
+        .foot input { flex: 1 1 120px; min-width: 120px; border: 1px solid ${border}; background: ${cardBg}; color: ${fg}; border-radius: 8px; padding: 5px 8px; font-size: 11px; font-family: inherit; outline: none; }
         .foot input:focus { border-color: ${accent}; }
-        .send-btn { border: 0; background: ${accent}; color: #fff; padding: 5px 10px; border-radius: 8px; font-size: 11px; font-weight: 700; cursor: pointer; font-family: inherit; white-space: nowrap; }
+        .send-btn { border: 0; background: ${accent}; color: #fff; padding: 5px 10px; border-radius: 8px; font-size: 11px; font-weight: 700; cursor: pointer; font-family: inherit; white-space: nowrap; flex-shrink: 0; }
+        .dsh-win[data-narrow] { padding: 9px 10px; }
+        .dsh-win[data-narrow] .hdr-title { font-size: 11.8px; }
+        .dsh-win[data-narrow] .chip { padding: 2px 5px; font-size: 9.8px; }
+        .dsh-win[data-narrow] .mon-grid { grid-template-columns: 1fr; }
+        .dsh-win[data-narrow] .send-btn { padding: 5px 8px; }
       </style>
       <div class="dsh-win">
         <div class="hdr">
@@ -5285,6 +5539,7 @@ function pageInstallBeautifyRuntime(
 
     lastDshDrawerBodySig = '';
     updateDshDrawerDynamicBody();
+    localizeOwnRoot(shadow);
     document.addEventListener('pointerdown', onDshOutsideDown, true);
     document.addEventListener('keydown', onDshKeyDown, true);
   };
@@ -5321,7 +5576,7 @@ function pageInstallBeautifyRuntime(
     const dark = isDarkTheme();
     const skin = settings.themeSkin || 'default';
     const activeFont = getActiveFontPack();
-    const sig = `${dark}:${skin}:${activeFont.key}:${liveConvId}:${effOn}:${runCnt}:${ext.dshModel || ''}:${ext.permissionMode || ''}`;
+    const sig = `${getUiLang()}:${dark}:${skin}:${activeFont.key}:${liveConvId}:${effOn}:${runCnt}:${ext.dshModel || ''}:${ext.permissionMode || ''}`;
     if (sig !== lastDshPillSig) {
       lastDshPillSig = sig;
       const isPixel = skin === 'pixel-art';
@@ -5360,6 +5615,7 @@ function pageInstallBeautifyRuntime(
           openDshDrawer();
         };
       }
+      localizeOwnRoot(dshPillHost.shadowRoot);
     }
     if (dshDrawerHost) updateDshDrawerDynamicBody();
   };
@@ -5589,18 +5845,18 @@ function pageInstallBeautifyRuntime(
     const items = [
       { id: 'header', label: info.name, type: 'normal', disabled: true },
       { id: 'sep-1', type: 'separator' },
-      { id: 'reveal', label: '打开所在文件夹 (Open in Folder)', type: 'normal', disabled: false },
+      { id: 'reveal', label: uiTr('打开所在文件夹 (Open in Folder)', 'Reveal in Folder'), type: 'normal', disabled: false },
     ];
-    if (settings.revealShowOpenFile !== false) items.push({ id: 'open', label: '用默认程序打开', type: 'normal', disabled: false });
+    if (settings.revealShowOpenFile !== false) items.push({ id: 'open', label: uiTr('用默认程序打开', 'Open with Default App'), type: 'normal', disabled: false });
     if (settings.revealShowCopyActions !== false || selectedText.trim()) items.push({ id: 'sep-2', type: 'separator' });
-    if (selectedText.trim()) items.push({ id: 'copy-selection', label: '复制', type: 'normal', disabled: false });
+    if (selectedText.trim()) items.push({ id: 'copy-selection', label: uiTr('复制', 'Copy'), type: 'normal', disabled: false });
     if (settings.revealShowCopyActions !== false) {
-      items.push({ id: 'copy-path', label: '复制完整路径', type: 'normal', disabled: false });
-      items.push({ id: 'copy-dir', label: '复制文件夹路径', type: 'normal', disabled: false });
+      items.push({ id: 'copy-path', label: uiTr('复制完整路径', 'Copy Full Path'), type: 'normal', disabled: false });
+      items.push({ id: 'copy-dir', label: uiTr('复制文件夹路径', 'Copy Folder Path'), type: 'normal', disabled: false });
     }
     if (settings.revealShowTerminal !== false) {
       items.push({ id: 'sep-3', type: 'separator' });
-      items.push({ id: 'terminal', label: '在终端中打开此目录', type: 'normal', disabled: false });
+      items.push({ id: 'terminal', label: uiTr('在终端中打开此目录', 'Open Folder in Terminal'), type: 'normal', disabled: false });
     }
 
     if (settings.revealUseNativeMenu !== false && typeof window.electronNative?.showContextMenu === 'function') {
@@ -5627,12 +5883,12 @@ function pageInstallBeautifyRuntime(
   const fmtRelTime = ms => {
     const diff = Math.max(0, Date.now() - (Number(ms) || 0));
     const min = Math.floor(diff / 60000);
-    if (min < 2) return '刚刚';
-    if (min < 60) return `${min} 分钟前`;
+    if (min < 2) return uiTr('刚刚', 'just now');
+    if (min < 60) return uiTr(`${min} 分钟前`, `${min}m ago`);
     const hr = Math.floor(min / 60);
-    if (hr < 24) return `${hr} 小时前`;
+    if (hr < 24) return uiTr(`${hr} 小时前`, `${hr}h ago`);
     const day = Math.floor(hr / 24);
-    if (day < 30) return `${day} 天前`;
+    if (day < 30) return uiTr(`${day} 天前`, `${day}d ago`);
     return new Date(ms).toISOString().slice(0, 10);
   };
   const buildDonutSvg = (segments, centerTop, centerSub, trackColor, textColor, mutedColor) => {
@@ -5779,6 +6035,7 @@ function pageInstallBeautifyRuntime(
     const quotas = Array.isArray(telemetry?.quotas) ? telemetry.quotas : [];
     const themeKey = `${dark ? 'd' : 'l'}:${glassStyle}`;
     const nextSig = JSON.stringify([
+      getUiLang(),
       themeKey, monitorTab, monitorPeriod, monitorChartMode, monitorOverviewDonut,
       monitorHeatMode, monitorCol3Mode, monitorWorkspace, monitorSort,
       monitorLogModel, monitorLogSort, monitorLogLimit,
@@ -6294,7 +6551,7 @@ function pageInstallBeautifyRuntime(
           <thead>
             <tr>
               <th>时间</th>
-              <th>应用</th>
+              <th>${uiTr('应用', 'App')}</th>
               <th>供应商</th>
               <th>模型</th>
               <th class="num">成本</th>
@@ -6421,7 +6678,7 @@ function pageInstallBeautifyRuntime(
             </div>
             <div class="heat-body">
               <div class="heat-days">
-                <span>一</span><span></span><span>三</span><span></span><span>五</span><span></span><span>日</span>
+                ${isEnUi() ? '<span>Mon</span><span></span><span>Wed</span><span></span><span>Fri</span><span></span><span>Sun</span>' : '<span>一</span><span></span><span>三</span><span></span><span>五</span><span></span><span>日</span>'}
               </div>
               <div class="heat-grid-wrap">
                 <div class="heat-months" style="grid-template-columns:repeat(${weeks.length}, minmax(16px, 1fr));">
@@ -6816,6 +7073,7 @@ function pageInstallBeautifyRuntime(
             renderLogRows();
           });
         }
+        localizeOwnRoot(shadow);
       };
       renderLogRows();
 
@@ -6898,6 +7156,7 @@ function pageInstallBeautifyRuntime(
         for (const card of grid.querySelectorAll('.sess-card[data-cid]')) {
           card.onclick = () => openConversationById(card.dataset.cid);
         }
+        localizeOwnRoot(shadow);
       };
       renderSessionCards();
 
@@ -6923,6 +7182,7 @@ function pageInstallBeautifyRuntime(
         };
       }
     }
+    localizeOwnRoot(shadow);
   };
 
   const toggleMonitorOverlay = () => {
@@ -6962,7 +7222,7 @@ function pageInstallBeautifyRuntime(
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;opacity:0.9;">
             <path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 6-7"/>
           </svg>
-          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">监控台</span>
+          <span class="agy-mon-label" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${uiTr('监控台', 'Monitor')}</span>
         </span>
         <span class="agy-mon-badge" style="display:none;font-size:10.5px;font-weight:700;padding:1px 6px;border-radius:999px;background:rgba(16,185,129,0.16);color:#34d399;flex-shrink:0;"></span>
       `;
@@ -6973,6 +7233,8 @@ function pageInstallBeautifyRuntime(
       };
       navParent.appendChild(monitorNavBtn);
     }
+    const navLbl = monitorNavBtn?.querySelector('.agy-mon-label');
+    if (navLbl) navLbl.textContent = uiTr('监控台', 'Monitor');
     updateMonitorNavVisual();
   };
 
@@ -6986,7 +7248,7 @@ function pageInstallBeautifyRuntime(
     const ts = Date.parse(iso);
     if (!Number.isFinite(ts)) return '';
     const diffMs = ts - Date.now();
-    if (diffMs <= 60_000) return '即将重置';
+    if (diffMs <= 60_000) return uiTr('即将重置', 'Resetting soon');
     const totalMin = Math.ceil(diffMs / 60_000);
     const days = Math.floor(totalMin / 1440);
     const hrs = Math.floor((totalMin % 1440) / 60);
@@ -6994,7 +7256,7 @@ function pageInstallBeautifyRuntime(
     const d = new Date(ts);
     const hhmm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
     const mmdd = `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    if (days > 0) return `${days}天${hrs}h · ${mmdd}`;
+    if (days > 0) return `${days}${uiTr('天', 'd ')}${hrs}h · ${mmdd}`;
     if (hrs > 0) return `${hrs}h${mins > 0 ? String(mins).padStart(2, '0') + 'm' : ''} · ${hhmm}`;
     return `${mins}m · ${hhmm}`;
   };
@@ -7003,7 +7265,7 @@ function pageInstallBeautifyRuntime(
     const n = String(name || '').trim();
     if (/gemini/i.test(n)) return 'Gemini';
     if (/claude|gpt|3p/i.test(n)) return 'Claude';
-    return n.split(/\s+/)[0].slice(0, 8) || '配额';
+    return n.split(/\s+/)[0].slice(0, 8) || uiTr('配额', 'Quota');
   };
 
   const findSidebarDockAnchor = () => {
@@ -7085,7 +7347,7 @@ function pageInstallBeautifyRuntime(
       : 'none';
     const skin = settings.themeSkin || 'default';
     const activeFont = getActiveFontPack();
-    const sig = `${dark}:${skin}:${activeFont.key}:${settings.customFontFamily || ''}:${glassStyle}:${collapsed ? 1 : 0}:${compactOn ? 1 : 0}:${pct}:${usedTok}:${maxTok}:${compacted ? 1 : 0}:${speed ?? 'none'}:${autoOn ? 1 : 0}:${thresh}:${oneShotCompactPending ? 1 : 0}:${activePoolIdx}:${quotaGroups.length}:${winSig}:${resetCompact}`;
+    const sig = `${getUiLang()}:${dark}:${skin}:${activeFont.key}:${settings.customFontFamily || ''}:${glassStyle}:${collapsed ? 1 : 0}:${compactOn ? 1 : 0}:${pct}:${usedTok}:${maxTok}:${compacted ? 1 : 0}:${speed ?? 'none'}:${autoOn ? 1 : 0}:${thresh}:${oneShotCompactPending ? 1 : 0}:${activePoolIdx}:${quotaGroups.length}:${winSig}:${resetCompact}`;
     if (!force && sig === lastDockSig) return;
     lastDockSig = sig;
 
@@ -7437,7 +7699,7 @@ function pageInstallBeautifyRuntime(
           const livePct = Math.min(100, Math.round(telemetry?.context?.contextPct || 0));
           fill.style.background = livePct > v ? 'linear-gradient(90deg,#f59e0b,#ef4444)' : 'linear-gradient(90deg,#2563eb,#38bdf8)';
         }
-        if (autoBtn && settings.autoCompactEnabled) autoBtn.textContent = `自动 ${v}%`;
+        if (autoBtn && settings.autoCompactEnabled) autoBtn.textContent = uiTr(`自动 ${v}%`, `Auto ${v}%`);
         settings = { ...settings, autoCompactThreshold: v };
       };
       rng.onchange = () => {
@@ -7448,6 +7710,7 @@ function pageInstallBeautifyRuntime(
         showToast(`已设置上下文 > ${v}% 时对话结束自动压缩`);
       };
     }
+    localizeOwnRoot(shadow);
   };
 
   // ---------------- Module 10: In-Pane Office Document Preview (Word / Excel / PowerPoint / CSV) ----------------
@@ -7930,6 +8193,7 @@ function pageInstallBeautifyRuntime(
         <div class="ov-lb" id="ovLb"><img id="ovLbImg" src="" alt="" /></div>
       </div>
     `;
+    localizeOwnRoot(shadow);
 
     // Restore scroll position when refreshing in-place
     const bodyEl = shadow.querySelector('.ov-body');
@@ -8295,7 +8559,7 @@ function pageInstallBeautifyRuntime(
 
     const skin = settings.themeSkin || 'default';
     const activeFont = getActiveFontPack();
-    const sig = `${dark}:${skin}:${activeFont.key}:${settings.customFontFamily || ''}:${glassStyle}:${phaseTitle}:${shownThought}:${thoughtExpanded ? 1 : 0}:${elapsedSec}:${heartbeatTxt}:${steps.map(s => s.idx + ':' + s.status + ':' + s.label).join('|')}`;
+    const sig = `${getUiLang()}:${dark}:${skin}:${activeFont.key}:${settings.customFontFamily || ''}:${glassStyle}:${phaseTitle}:${shownThought}:${thoughtExpanded ? 1 : 0}:${elapsedSec}:${heartbeatTxt}:${steps.map(s => s.idx + ':' + s.status + ':' + s.label).join('|')}`;
     if (!thoughtHost || !thoughtHost.isConnected || thoughtHost.parentElement !== turnEl) {
       thoughtHost?.remove();
       thoughtHost = document.createElement('div');
@@ -8450,6 +8714,7 @@ function pageInstallBeautifyRuntime(
       const btn = turnEl.querySelector('[data-testid="tool-group-collapsible"], [data-testid="worked-for-collapsible"]');
       btn?.click?.();
     });
+    localizeOwnRoot(shadow);
   };
 
   // ---------------- Module 12: Live DOM Conflict Probe + Welcome / DIY Module & Conflict Wizard ----------------
@@ -8626,7 +8891,7 @@ function pageInstallBeautifyRuntime(
     { id: 'contextCapsule', settingKey: 'showContextCapsule', name: '底栏快捷胶囊与浮窗控制中心', shortName: '底栏胶囊', icon: '💊', category: '监控配额', desc: '底栏上下文占比、生成速率胶囊与液态玻璃快捷浮窗' },
     { id: 'officePreview', settingKey: 'officePreviewEnabled', name: '侧边栏 Office 文档实时预览', shortName: 'Office 预览', icon: '📄', category: '文档文件', desc: '侧边栏直接渲染 Word / Excel / PowerPoint / CSV 文档' },
     { id: 'revealFile', settingKey: 'revealEnabled', name: '文件右键定位 (打开文件夹 / 终端)', shortName: '右键定位', icon: '📂', category: '文档文件', desc: '右键文件链接或代码路径打开所在文件夹、复制路径或终端' },
-    { id: 'noTunProxy', settingKey: 'noTunModuleEnabled', name: '免 TUN 代理助手 (跨平台快捷方式)', shortName: '免 TUN 代理', icon: '🌐', category: '网络系统', desc: '跨平台桌面/应用菜单免 TUN 启动入口与代理测速' },
+    { id: 'noTunProxy', settingKey: 'noTunModuleEnabled', name: '免 TUN 代理兜底助手 (旧版/异常备用)', shortName: '免 TUN 代理', icon: '🌐', category: '网络系统', desc: 'Antigravity 2.39+ 已原生支持系统代理，默认关闭作兜底备用；异常时可按需开启' },
     { id: 'autoUpdate', settingKey: 'autoCheckUpdate', name: 'GitHub Release 自动检查更新', shortName: '自动更新', icon: '🔄', category: '网络系统', desc: '自动检查新版并支持 SHA-256 校验一键无损热更新' },
   ]);
 
@@ -9275,7 +9540,10 @@ function pageInstallBeautifyRuntime(
               <button type="button" class="step-tab${wizardStep === 2 ? ' on' : ''}" data-step="2">② DIY 模块 (${selectedCount}/${mods.length})</button>
               <button type="button" class="step-tab${wizardStep === 3 ? ' on' : ''}" data-step="3">③ 冲突检测${cInfo.active.length > 0 ? `<span class="step-badge">${cInfo.active.length}</span>` : ''}</button>
             </div>
-            <button type="button" class="x-btn" id="wzClose" title="关闭窗口">✕</button>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <button type="button" class="btn-sm" id="wzLangToggle" data-i18n-skip="1">${isEnUi() ? '中文' : 'EN'}</button>
+              <button type="button" class="x-btn" id="wzClose" title="关闭窗口">✕</button>
+            </div>
           </div>
           <div class="body" id="wzBody">${bodyHtml}</div>
           <div class="foot-bar">
@@ -9421,8 +9689,17 @@ function pageInstallBeautifyRuntime(
       };
     }
 
+    shadow.getElementById('wzLangToggle')?.addEventListener('click', () => {
+      const rev = ++localRev;
+      const nextLang = isEnUi() ? 'zh-CN' : 'en';
+      settings = { ...settings, uiLanguage: nextLang };
+      refreshAllOwnUiForLanguage();
+      invokeSidecar({ action: 'updateSettings', patch: { uiLanguage: nextLang }, clientRev: rev });
+    });
+
     // Finish / Save button
     shadow.getElementById('wzFinish')?.addEventListener('click', () => commitWizardSelection({ skipDefaults: false }));
+    localizeOwnRoot(shadow);
   };
 
   const openWizardModal = (step = 1, opts = {}) => {
@@ -9496,6 +9773,32 @@ function pageInstallBeautifyRuntime(
   }
   maybeAutoOpenOnboarding();
 
+  const refreshAllOwnUiForLanguage = () => {
+    lastCapsuleSig = '';
+    lastDockSig = '';
+    monitorRenderSig = '';
+    thoughtSig = '';
+    lastDshPillSig = '';
+    lastDshDrawerBodySig = '';
+    noTunNoticeSig = '';
+    syncMonitorNav();
+    syncContextCapsule();
+    syncDshSubagentPill();
+    syncSidebarDock(true);
+    syncLiveThoughtChain();
+    syncNoTunNoticeBanner();
+    for (const rec of officeMounts.values()) {
+      if (rec?.host?.shadowRoot) localizeOwnRoot(rec.host.shadowRoot);
+    }
+    if (dshDrawerHost?.shadowRoot) {
+      updateDshDrawerDynamicBody();
+      localizeOwnRoot(dshDrawerHost.shadowRoot);
+    }
+    if (studioPopoverHost) { renderStudioContent(); repositionStudio(); }
+    if (monitorOpen) renderMonitorOverlay(true);
+    if (wizardHost) renderWizardModal();
+  };
+
   const api = {
     owner,
     hash,
@@ -9519,6 +9822,7 @@ function pageInstallBeautifyRuntime(
       }
       if ((studioDragging || dockDragging) && !fromSidecar) return false;
       const prevZh = settings.autoChinese;
+      const prevUiLang = getUiLang();
       const prevAutoCompact = settings.autoCompactEnabled;
       settings = { ...settings, ...next };
       if (settings.autoCompactEnabled && !prevAutoCompact) {
@@ -9535,15 +9839,19 @@ function pageInstallBeautifyRuntime(
       else if (settings.autoChinese !== false) runLocalization(document.body);
       if (settings.geminiModelPicker === false && modelPopoverHost) closeModelPopover();
       applyWallpaperAndTheme();
-      syncContextCapsule();
-      syncDshSubagentPill();
-      syncMonitorNav();
-      syncSidebarDock();
-      syncOfficePreviews();
-      syncLiveThoughtChain();
-      syncNoTunNoticeBanner();
-      if (studioPopoverHost) { renderStudioContent(); repositionStudio(); }
-      if (monitorOpen) renderMonitorOverlay();
+      if (getUiLang() !== prevUiLang) {
+        refreshAllOwnUiForLanguage();
+      } else {
+        syncContextCapsule();
+        syncDshSubagentPill();
+        syncMonitorNav();
+        syncSidebarDock();
+        syncOfficePreviews();
+        syncLiveThoughtChain();
+        syncNoTunNoticeBanner();
+        if (studioPopoverHost) { renderStudioContent(); repositionStudio(); }
+        if (monitorOpen) renderMonitorOverlay();
+      }
       if (wizardHost && fromSidecar) {
         wizardDraft = buildDraftFromSettings();
         renderWizardModal();
@@ -9632,6 +9940,7 @@ function pageInstallBeautifyRuntime(
       closeMonitorOverlay();
       closeRevealMenu();
       closeWizardModal();
+      detachPopoverResizeObserver();
       disposeOfficePreviews();
       disposeThoughtStream();
       pendingInvokes.clear();
@@ -9674,9 +9983,13 @@ function buildRuntimeBundle(owner, initialSettings) {
   const qHelperSrc = inspectQueuedItemIsCompact.toString();
   const guardHelperSrc = evaluateAutoCompactGuard.toString();
   const styleHelperSrc = isForeignThemeStyle.toString();
-  const dictSrc = JSON.stringify(ZH_EXACT) + JSON.stringify(ZH_PATTERNS) + JSON.stringify(ZH_ATTR_PATTERNS);
-  const hash = createHash('sha256').update(fnSrc + qHelperSrc + guardHelperSrc + styleHelperSrc + dictSrc).digest('hex').slice(0, 16);
-  const code = `(${fnSrc})(${Number(owner)},${JSON.stringify(hash)},${JSON.stringify(BINDING_NAME)},${JSON.stringify(ZH_EXACT)},${JSON.stringify(ZH_PATTERNS)},${JSON.stringify(ZH_ATTR_PATTERNS)},${JSON.stringify(initialSettings)},(${qHelperSrc}),(${guardHelperSrc}),(${styleHelperSrc}))`;
+  const popoverLayoutHelperSrc = computeChatPopoverLayout.toString();
+  const resolveLangSrc = resolveUiLanguage.toString();
+  const translateUiSrc = translatePluginUiText.toString();
+  const applyDomLangSrc = applyPluginDomLanguage.toString();
+  const dictSrc = JSON.stringify(ZH_EXACT) + JSON.stringify(ZH_PATTERNS) + JSON.stringify(ZH_ATTR_PATTERNS) + JSON.stringify(UI_EN_EXACT) + JSON.stringify(UI_EN_PATTERNS);
+  const hash = createHash('sha256').update(fnSrc + qHelperSrc + guardHelperSrc + styleHelperSrc + popoverLayoutHelperSrc + resolveLangSrc + translateUiSrc + applyDomLangSrc + dictSrc).digest('hex').slice(0, 16);
+  const code = `(${fnSrc})(${Number(owner)},${JSON.stringify(hash)},${JSON.stringify(BINDING_NAME)},${JSON.stringify(ZH_EXACT)},${JSON.stringify(ZH_PATTERNS)},${JSON.stringify(ZH_ATTR_PATTERNS)},${JSON.stringify(initialSettings)},(${qHelperSrc}),(${guardHelperSrc}),(${styleHelperSrc}),(${popoverLayoutHelperSrc}),${JSON.stringify(UI_EN_EXACT)},${JSON.stringify(UI_EN_PATTERNS)},(${resolveLangSrc}),(${translateUiSrc}),(${applyDomLangSrc}))`;
   return { code, hash };
 }
 

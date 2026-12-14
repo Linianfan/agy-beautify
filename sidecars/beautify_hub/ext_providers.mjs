@@ -29,16 +29,17 @@ import { getConfigDir } from './settings.mjs';
 
 export const CODEX_DEFAULT_MODELS = [
   { id: 'default', name: 'Codex CLI 默认模型（跟随 ~/.codex 配置）', isDefault: true },
+  { id: 'gpt-6.3-astra', name: 'GPT-6.3 Astra' },
+  { id: 'gpt-6.2-sol', name: 'GPT-6.2 Sol' },
+  { id: 'gpt-6.2-astra', name: 'GPT-6.2 Astra' },
   { id: 'gpt-5.4', name: 'GPT-5.4' },
   { id: 'gpt-5.3-codex', name: 'GPT-5.3 Codex' },
-  { id: 'gpt-5.2-codex', name: 'GPT-5.2 Codex' },
-  { id: 'gpt-5-mini', name: 'GPT-5 Mini' },
 ];
 
 export const OPENAI_API_PRESETS = [
   { id: 'deepseek', name: 'DeepSeek 官方 API', baseUrl: 'https://api.deepseek.com/v1', wireApi: 'chat', sampleModel: 'deepseek-chat' },
-  { id: 'openai', name: 'OpenAI 官方 API', baseUrl: 'https://api.openai.com/v1', wireApi: 'responses', sampleModel: 'gpt-5.4' },
-  { id: 'openrouter', name: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', wireApi: 'chat', sampleModel: 'openai/gpt-4.1-mini' },
+  { id: 'openai', name: 'OpenAI 官方 API', baseUrl: 'https://api.openai.com/v1', wireApi: 'responses', sampleModel: 'gpt-6.3-astra' },
+  { id: 'openrouter', name: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', wireApi: 'chat', sampleModel: 'openai/gpt-6.3-astra' },
   { id: 'siliconflow', name: '硅基流动 SiliconFlow', baseUrl: 'https://api.siliconflow.cn/v1', wireApi: 'chat', sampleModel: 'deepseek-ai/DeepSeek-V3' },
   { id: 'ollama', name: '本地 Ollama (免 Key)', baseUrl: 'http://127.0.0.1:11434/v1', wireApi: 'chat', sampleModel: 'qwen2.5-coder:14b' },
   { id: 'lmstudio', name: '本地 LM Studio (免 Key)', baseUrl: 'http://127.0.0.1:1234/v1', wireApi: 'chat', sampleModel: 'local-model' },
@@ -573,21 +574,114 @@ function findBinaryInPath(cmd, envPath = process.env.PATH || '') {
   return '';
 }
 
+let cachedWinAppxCodexPath = null;
+
+function discoverCodexDesktopBins({ configText = '', codexHome = '', localApp = '', home = homedir(), platform = process.platform } = {}) {
+  const found = [];
+  const push = p => {
+    const clean = String(p || '').trim();
+    if (clean && !found.includes(clean)) found.push(clean);
+  };
+
+  if (platform === 'win32') {
+    // (a) Fast 0ms extraction from ~/.codex/config.toml (e.g. MSIX notify binary path)
+    if (configText) {
+      const m = /([A-Za-z]:[\\/]+[^"'\r\n]*?WindowsApps[\\/]+OpenAI\.Codex_[^\\/"'\r\n]+)/i.exec(configText);
+      if (m) {
+        const pkgDir = m[1].replace(/\\\\/g, '\\');
+        push(join(pkgDir, 'app', 'resources', 'codex.exe'));
+      }
+    }
+
+    // (b) Direct WindowsApps scan (works when ACL allows listing; sorted newest version first)
+    const winAppsRoot = join(process.env.ProgramFiles || 'C:\\Program Files', 'WindowsApps');
+    try {
+      const dirs = readdirSync(winAppsRoot)
+        .filter(d => /^OpenAI\.Codex_\d/i.test(d))
+        .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+      for (const d of dirs.slice(0, 3)) {
+        push(join(winAppsRoot, d, 'app', 'resources', 'codex.exe'));
+      }
+    } catch {}
+
+    // (c) Standard local installer paths
+    if (localApp) {
+      push(join(localApp, 'Programs', 'Codex', 'resources', 'codex.exe'));
+      push(join(localApp, 'Programs', 'OpenAI Codex', 'resources', 'codex.exe'));
+    }
+
+    // (d) Cached PowerShell Get-AppxPackage fallback (only for real user home, never synthetic test homes)
+    const isRealUserHome = resolve(home) === resolve(homedir());
+    if (isRealUserHome && codexHome && existsSync(codexHome) && !found.some(p => existsSync(p))) {
+      if (cachedWinAppxCodexPath === null) {
+        try {
+          const out = spawnSync(
+            'powershell.exe',
+            ['-NoProfile', '-NonInteractive', '-Command', '(Get-AppxPackage -Name OpenAI.Codex | Sort-Object Version -Descending | Select-Object -First 1).InstallLocation'],
+            { encoding: 'utf8', timeout: 3000, windowsHide: true },
+          );
+          const loc = out.status === 0 ? String(out.stdout || '').trim().split(/\r?\n/)[0]?.trim() : '';
+          cachedWinAppxCodexPath = loc ? join(loc, 'app', 'resources', 'codex.exe') : '';
+        } catch {
+          cachedWinAppxCodexPath = '';
+        }
+      }
+      if (cachedWinAppxCodexPath) push(cachedWinAppxCodexPath);
+    }
+  } else if (platform === 'darwin') {
+    push('/Applications/Codex.app/Contents/Resources/codex');
+    push(join(home, 'Applications', 'Codex.app', 'Contents', 'Resources', 'codex'));
+  }
+
+  return found;
+}
+
+function readCodexCachedModels(modelsCacheFile) {
+  if (!modelsCacheFile || !existsSync(modelsCacheFile)) return [];
+  try {
+    const raw = JSON.parse(readFileSync(modelsCacheFile, 'utf8'));
+    const list = Array.isArray(raw?.models) ? raw.models : Array.isArray(raw) ? raw : [];
+    const out = [];
+    const seen = new Set();
+    for (const item of list) {
+      const vis = String(item?.visibility || '').trim().toLowerCase();
+      if (vis === 'hide' || vis === 'hidden') continue;
+      if (vis && vis !== 'list') continue;
+      const id = String(item?.slug || item?.id || '').trim();
+      if (!id || !/^[a-zA-Z0-9._:/-]{1,96}$/.test(id) || seen.has(id)) continue;
+      seen.add(id);
+      const name = (typeof item?.display_name === 'string' && item.display_name.trim())
+        ? item.display_name.trim().slice(0, 96)
+        : (typeof item?.name === 'string' && item.name.trim())
+          ? item.name.trim().slice(0, 96)
+          : id;
+      out.push({ id, name });
+      if (out.length >= 30) break;
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
 export function detectCodexCli({ customPath = '', home = homedir(), env = process.env } = {}) {
   const codexHome = env.CODEX_HOME || join(home, '.codex');
   const authFile = join(codexHome, 'auth.json');
   const configFile = join(codexHome, 'config.toml');
+  const modelsCacheFile = join(codexHome, 'models_cache.json');
   const hasAuthFile = existsSync(authFile);
   const hasEnvApiKey = Boolean(String(env.OPENAI_API_KEY || '').trim());
 
+  let configText = '';
   let configuredModel = '';
   if (existsSync(configFile)) {
     try {
-      const txt = readFileSync(configFile, 'utf8');
-      const m = /^\s*model\s*=\s*["']([^"']+)["']/m.exec(txt);
+      configText = readFileSync(configFile, 'utf8');
+      const m = /^\s*model\s*=\s*["']([^"']+)["']/m.exec(configText);
       if (m && /^[a-zA-Z0-9._:/-]{1,96}$/.test(m[1])) configuredModel = m[1].trim();
     } catch {}
   }
+  const cachedModels = readCodexCachedModels(modelsCacheFile);
 
   const candidates = [];
   const push = (p, source) => {
@@ -599,9 +693,9 @@ export function detectCodexCli({ customPath = '', home = homedir(), env = proces
     const found = findBinaryInPath(name, env.PATH || '');
     if (found) push(found, 'path');
   }
+  const localApp = env.LOCALAPPDATA || join(home, 'AppData', 'Local');
   if (process.platform === 'win32') {
     const appData = env.APPDATA || join(home, 'AppData', 'Roaming');
-    const localApp = env.LOCALAPPDATA || join(home, 'AppData', 'Local');
     push(join(appData, 'npm', 'codex.cmd'), 'npm-global');
     push(join(appData, 'npm', 'codex.exe'), 'npm-global');
     push(join(localApp, 'pnpm', 'codex.cmd'), 'pnpm-global');
@@ -612,6 +706,9 @@ export function detectCodexCli({ customPath = '', home = homedir(), env = proces
     push(join(home, '.npm-global', 'bin', 'codex'), 'npm-global');
     push(join(home, '.local', 'bin', 'codex'), 'local-bin');
     push(join(home, '.bun', 'bin', 'codex'), 'bun-global');
+  }
+  for (const dp of discoverCodexDesktopBins({ configText, codexHome, localApp, home })) {
+    push(dp, 'desktop-app');
   }
 
   let binPath = '';
@@ -633,6 +730,7 @@ export function detectCodexCli({ customPath = '', home = homedir(), env = proces
     hasAuthFile,
     hasEnvApiKey,
     configuredModel,
+    cachedModels,
     authReadyHint: Boolean(hasAuthFile || hasEnvApiKey),
   };
 }

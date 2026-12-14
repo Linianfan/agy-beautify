@@ -12,6 +12,9 @@ import {
   readExtSubagentState,
   resolveBackendForProvider,
 } from '../sidecars/beautify_hub/ext_subagent.mjs';
+import { disableElectronAsar } from '../sidecars/beautify_hub/raw_fs.mjs';
+
+disableElectronAsar();
 
 const BACKEND_DISPLAY_NAMES = {
   'deepseek-harness': 'DeepSeek Harness CLI (dsh)',

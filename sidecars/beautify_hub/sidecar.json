@@ -4,7 +4,7 @@
     "server.mjs"
   ],
   "display_name": "AGY Beautify",
-  "description": "v2.3.2 模块化全能套件：全面适配 Antigravity 2.40.0（新选中态样式、Argon/Neon/Extra/Max 模型推理档位、2.40.0 面板汉化、DevToolsActivePort 丢失后 CDP 自动找回防卡死与更新重启一键恢复调试端口）；14 项功能自由 DIY（三引擎外部子代理 DSH / Codex CLI / OpenAI 兼容 API、飞书远程控制与 /shot full 长截图、赛博霓虹壁纸与字体包、纯解码输出速度统计、插件冲突检测、实时思维链、三端免 TUN 与 CLI 代理、侧边栏 Office 预览、防重自动压缩、星尘滑条与右键定位）。",
+  "description": "v2.3.3 模块化全能套件：修复 Windows Electron ASAR 句柄常驻锁死（#19）、新增插件官方中/英界面切换（#18）、L1/L2/L3 分层精简与窄分栏浮窗防截断（#15）、修复自定义模型 ID 正则切分（#14）、Antigravity 2.39+/2.40.0 原生系统代理下免 TUN 默认兜底与仅修复默认快捷方式、Codex Desktop App 自动接入 GPT-6.3 Astra 与精准降噪冲突检测。",
   "has_web_ui": true,
   "restart_policy": "always",
   "ui_config": {

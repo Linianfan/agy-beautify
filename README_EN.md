@@ -8,7 +8,7 @@
   </p>
   <p>
     <img src="https://img.shields.io/badge/Antigravity-2.0%2B-6366f1?style=flat-square" alt="Antigravity 2.0+" />
-    <img src="https://img.shields.io/badge/Version-2.3.2-10b981?style=flat-square" alt="Version 2.3.2" />
+    <img src="https://img.shields.io/badge/Version-2.3.3-10b981?style=flat-square" alt="Version 2.3.3" />
     <img src="https://img.shields.io/badge/Platform-Win%20%7C%20macOS%20%7C%20Linux-0ea5e9?style=flat-square" alt="Windows | macOS | Linux" />
     <img src="https://img.shields.io/badge/Dependencies-Zero-38bdf8?style=flat-square" alt="Zero Dependencies" />
     <img src="https://img.shields.io/badge/License-MIT-f59e0b?style=flat-square" alt="MIT License" />
@@ -17,7 +17,22 @@
 
 ---
 
-**AGY Beautify v2.3.2** is a zero-dependency, non-invasive, fully modular native plugin for **Google Antigravity 2.0** across **Windows, macOS, and Linux**. It never patches `app.asar` or client binaries, carries zero account-ban risk, and lets you enable or disable every single one of its **14 modules** with zero CSS/event residue.
+**AGY Beautify v2.3.3** is a zero-dependency, non-invasive, fully modular native plugin for **Google Antigravity 2.0** across **Windows, macOS, and Linux**. It never patches `app.asar` or client binaries, carries zero account-ban risk, and lets you enable or disable every single one of its **14 modules** with zero CSS/event residue.
+
+## What's New in v2.3.3 (Electron ASAR Lock Fix #19, Official English UI #18, Layered UI & Narrow-Pane Popovers #15, No-TUN Fallback & Codex 6.3)
+
+- **🔒 Windows Electron `.asar` Handle-Lock Fix (Fixes #19)**:
+  - Adds zero-dependency `raw_fs.mjs` (`original-fs` + `withNoAsar` + startup `disableElectronAsar()` across Sidecar/MCP/Hook entrypoints) so inspecting external apps' `app.asar` under `ELECTRON_RUN_AS_NODE=1` never leaves persistent OS file locks that break external updaters such as DeepSeek Harness (`MoveFileExW / Win32 Error 5`).
+- **🌐 Official Plugin UI Language Switch (`auto / zh-CN / en`, Fixes #18)**:
+  - Adds `ui_i18n.mjs` and a `uiLanguage` toggle covering all 7 Sidecar tabs, Quick Studio popover, bottom-left Context/Quota dock, Token & Cost monitor, Live CoT card, and file context menu—letting international users keep the plugin UI cleanly in English across hot-updates even with `autoChinese` disabled.
+- **✨ Layered UI Simplification & Narrow-Pane Popover Clamping (Fixes #15)**:
+  - Reorganizes all 7 Sidecar tabs into clean L1 Essentials + L2/L3 `<details>` drawers, trimming noisy subtitles and redundant per-row capsules; adds right-pane collision detection, `ResizeObserver` dynamic repositioning, and compact narrow-column layout for composer popovers (DSH drawer, Quick Studio, Starlight picker).
+- **🌐 No-TUN Default-OFF Fallback & Shortcut-Only CDP Repair**:
+  - Since Antigravity 2.39+/2.40.0 natively respects Windows/OS system proxy settings, No-TUN now defaults to OFF for new setups and no longer auto-creates the Desktop `No-TUN` shortcut or first-run banner (preserving existing `noTunEnabled: true` configs); moves full No-TUN controls into a fallback drawer and adds **Fix Default Shortcut Only** + **Fix & Restart** buttons in Settings.
+- **🧬 Codex Desktop App Auto-Discovery & GPT-6.3 Astra Models**:
+  - Auto-discovers Windows Store (MSIX) and macOS Codex Desktop App `codex.exe` binaries plus live `~/.codex/models_cache.json` models, updates default presets to `GPT-6.3 Astra` / `GPT-6.2 Sol` / `GPT-6.2 Astra`, and prevents transient Codex WebSocket-fallback notices from marking completed turns as errors.
+- **🛡️ Narrowed Conflict Detection & Custom Model-ID Regex Fix (Fixes #14)**:
+  - Strips code comments, ignores `.html` sidecar UI files, and tightens Antigravity host selectors in `conflict_detector.mjs` to eliminate false positives on pure theme plugins; fixes the unescaped `/[\\s,;]+/` regex in `ui_script.mjs` so model IDs containing `s` are never split/truncated; expands native tests to **50 passing tests** (`node --test`).
 
 ## What's New in v2.3.2 (Antigravity v2.40.0 Adaptation + Frozen Context/Quota Dock Fix)
 

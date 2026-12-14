@@ -85,7 +85,7 @@ export function createSidebarHtml() {
     }
     .app {
       min-height: 100vh;
-      padding: 13px;
+      padding: 11px;
       font-family: var(--agy-font-body, system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif);
       background: var(--agy-bg);
       color: var(--agy-text);
@@ -116,28 +116,36 @@ export function createSidebarHtml() {
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      margin-bottom: 11px;
+      margin-bottom: 10px;
     }
-    .brand { display: flex; align-items: center; gap: 9px; }
+    .brand { display: flex; align-items: center; gap: 8px; min-width: 0; }
     .brand-icon {
-      width: 30px; height: 30px; border-radius: 9px;
+      width: 26px; height: 26px; border-radius: 8px;
       background: linear-gradient(135deg, #2563eb, #7c3aed, #06b6d4);
-      display: grid; place-items: center; color: #fff; font-weight: 700; font-size: 14px;
-      box-shadow: 0 4px 14px rgba(79,70,229,0.36);
+      display: grid; place-items: center; color: #fff; font-weight: 700; font-size: 13px;
+      box-shadow: 0 2px 10px rgba(79,70,229,0.28);
       flex-shrink: 0;
     }
-    .brand-title { font-weight: 700; font-size: 14.5px; color: var(--agy-text); }
+    .brand-title { font-weight: 700; font-size: 13.5px; color: var(--agy-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .badge {
-      font-size: 11px; font-weight: 600; padding: 3px 9px; border-radius: 999px;
-      border: 1px solid var(--agy-border); background: var(--agy-card);
+      font-size: 10.5px; font-weight: 600; padding: 2.5px 8px; border-radius: 999px;
+      border: 1px solid var(--agy-border); background: var(--agy-card-alt);
       color: var(--agy-text-sub); white-space: nowrap;
     }
-    .badge.upd-btn {
-      cursor: pointer; border-color: rgba(99,102,241,0.45);
-      background: rgba(99,102,241,0.14); color: var(--agy-text);
+    .hdr-btn {
+      font-size: 10.5px; font-weight: 600; padding: 3px 7px; border-radius: 7px;
+      border: 1px solid var(--agy-border); background: var(--agy-card);
+      color: var(--agy-text-sub); white-space: nowrap; cursor: pointer;
       transition: all .14s ease;
     }
-    .badge.upd-btn:hover { border-color: var(--agy-accent); background: rgba(99,102,241,0.24); }
+    .hdr-btn:hover { border-color: var(--agy-accent); color: var(--agy-text); background: var(--agy-card-alt); }
+    .hdr-btn:disabled { opacity: 0.65; cursor: wait; }
+    .badge.upd-btn {
+      cursor: pointer; border-color: rgba(99,102,241,0.38);
+      background: rgba(99,102,241,0.12); color: var(--agy-text);
+      transition: all .14s ease;
+    }
+    .badge.upd-btn:hover { border-color: var(--agy-accent); background: rgba(99,102,241,0.22); }
     .badge.upd-btn:disabled { opacity: 0.7; cursor: wait; }
     .badge.ok { color: var(--agy-ok); border-color: rgba(74,222,128,0.45); }
     .badge.warn { color: var(--agy-warn); border-color: rgba(251,191,36,0.45); }
@@ -205,10 +213,15 @@ export function createSidebarHtml() {
     .dsh-breaker.show { display: block; }
     .mod-item {
       display: flex; align-items: flex-start; gap: 8px;
-      padding: 8px 9px; border-radius: 10px;
+      padding: 7px 9px; border-radius: 9px;
       border: 1px solid var(--agy-border); background: var(--agy-card-alt);
-      cursor: pointer; margin-bottom: 6px;
+      cursor: pointer; margin-bottom: 5px;
     }
+    .mod-group-title {
+      font-size: 10.5px; font-weight: 700; color: var(--agy-text-muted);
+      margin: 9px 0 4px; letter-spacing: 0.03em;
+    }
+    .mod-group-title:first-child { margin-top: 2px; }
     .mod-item.conflict { border-color: rgba(248,113,113,0.55); background: rgba(239,68,68,0.08); }
     .mod-item-main { flex: 1; min-width: 0; }
     .mod-item-top { display: flex; align-items: center; gap: 5px; font-weight: 600; font-size: 12px; color: var(--agy-text); flex-wrap: wrap; }
@@ -251,11 +264,11 @@ export function createSidebarHtml() {
     .panel.active { display: block; }
     .card {
       background: var(--agy-card); border: 1px solid var(--agy-border);
-      border-radius: 14px; padding: 12px 13px; margin-bottom: 10px;
-      box-shadow: 0 4px 16px rgba(0,0,0,0.08);
+      border-radius: 12px; padding: 11px 12px; margin-bottom: 9px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.06);
     }
     .card h3 {
-      margin: 0 0 9px; font-size: 12.5px; font-weight: 700;
+      margin: 0 0 8px; font-size: 12.5px; font-weight: 700;
       color: var(--agy-text); letter-spacing: 0.01em;
       display: flex; align-items: center; justify-content: space-between; gap: 6px;
     }
@@ -335,15 +348,16 @@ export function createSidebarHtml() {
     }
     .wp-del:hover { color: var(--agy-err); }
     details.advanced {
-      border-top: 1px solid var(--agy-border); margin-top: 10px; padding-top: 9px;
+      border-top: 1px solid var(--agy-border); margin-top: 9px; padding-top: 8px;
     }
     details.advanced summary {
-      cursor: pointer; font-size: 12px; font-weight: 600; color: var(--agy-text-sub);
-      list-style: none; display: flex; align-items: center; justify-content: space-between;
+      cursor: pointer; font-size: 11.5px; font-weight: 600; color: var(--agy-text-sub);
+      list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 6px;
     }
+    details.advanced summary::-webkit-details-marker { display: none; }
     details.advanced summary:hover { color: var(--agy-text); }
-    details.advanced summary::after { content: '展开微调 ▾'; font-size: 11px; color: var(--agy-text-muted); }
-    details.advanced[open] summary::after { content: '收起微调 ▴'; color: var(--agy-text-muted); }
+    details.advanced summary::after { content: '▸'; font-size: 11px; color: var(--agy-text-muted); flex-shrink: 0; }
+    details.advanced[open] summary::after { content: '▾'; color: var(--agy-text-muted); }
     .gauge-row { display: flex; align-items: center; gap: 12px; }
     .gauge-meta { flex: 1; min-width: 0; }
     .big-num { font-size: 18px; font-weight: 700; color: var(--agy-text); }
@@ -514,13 +528,11 @@ export function createSidebarHtml() {
     <div class="header">
       <div class="brand">
         <div class="brand-icon">✦</div>
-        <div>
-          <div class="brand-title">AGY Beautify <span id="hdrVer" class="muted" style="font-size:11px;font-weight:600;"></span></div>
-          <div class="sub-txt">液态玻璃 · 主题壁纸 · 效率套件</div>
-        </div>
+        <div class="brand-title">AGY Beautify <span id="hdrVer" class="muted" style="font-size:11px;font-weight:600;"></span></div>
       </div>
-      <div style="display:flex;align-items:center;gap:6px;">
-        <button id="hdrUpdBtn" type="button" class="badge upd-btn" title="点击从 GitHub 检查最新版本">🔄 检查更新</button>
+      <div style="display:flex;align-items:center;gap:5px;flex-shrink:0;">
+        <button id="hdrLangBtn" type="button" class="hdr-btn" data-i18n-skip="1" title="Switch UI Language (中文 / English)">EN</button>
+        <button id="hdrUpdBtn" type="button" class="hdr-btn upd-btn" title="点击从 GitHub 检查最新版本">🔄 更新</button>
         <div id="cdpBadge" class="badge">连接中...</div>
       </div>
     </div>
@@ -539,7 +551,7 @@ export function createSidebarHtml() {
       <button type="button" class="tab active" data-tab="wallpaper">外观</button>
       <button type="button" class="tab" data-tab="modules">模块<span id="tabConflictDot" class="tab-dot"></span></button>
       <button type="button" class="tab" data-tab="dashboard">仪表</button>
-      <button type="button" class="tab" data-tab="ui">代理</button>
+      <button type="button" class="tab" data-tab="ui">设置</button>
       <button type="button" class="tab" data-tab="subagent">子代理<span id="tabSubagentDot" class="tab-dot ok"></span></button>
       <button type="button" class="tab" data-tab="remote">远程<span id="tabImDot" class="tab-dot ok"></span></button>
       <button type="button" class="tab" data-tab="reveal">文件</button>
@@ -548,19 +560,17 @@ export function createSidebarHtml() {
     <!-- Tab 1: Humanized Appearance, Liquid Glass & Wallpapers -->
     <section id="tab-wallpaper" class="panel active">
       <div id="appearanceOffBanner" class="mod-off-banner">
-        <span>🎨 <b>外观美化模块已禁用</b>（当前零样式注入，完美兼容其他美化插件）</span>
+        <span>🎨 <b>外观美化模块已禁用</b>（当前零样式注入，兼容其他主题插件）</span>
         <button type="button" class="btn primary" id="btnEnableAppearance">一键启用</button>
       </div>
       <div class="card">
-        <h3>界面深浅色 & 表面材质</h3>
-        <div class="sub-txt" style="margin-bottom:6px;">界面配色（一键在浅色柔光 / 深色暗夜之间切换）</div>
+        <h3>外观风格</h3>
         <div id="segTheme" class="seg">
           <button type="button" data-theme="auto">跟随系统</button>
           <button type="button" data-theme="light">☀ 浅色</button>
           <button type="button" data-theme="dark">🌙 深色</button>
         </div>
-        <div class="sub-txt" style="margin:10px 0 6px;">玻璃材质风格</div>
-        <div id="segGlass" class="seg">
+        <div id="segGlass" class="seg" style="margin-top:7px;">
           <button type="button" data-glass="liquid">💧 液态玻璃</button>
           <button type="button" data-glass="frosted">🧊 轻柔磨砂</button>
           <button type="button" data-glass="solid">■ 纯净实体</button>
@@ -568,56 +578,57 @@ export function createSidebarHtml() {
         <div class="toggle-row" style="margin-top:6px;">
           <div>
             <div class="toggle-title">阅读护眼玻璃底板</div>
-            <div class="toggle-sub">为 AI 回复文字垫一层柔透玻璃，配任意高清壁纸都清晰不费眼</div>
+            <div class="toggle-sub">为 AI 回复文字垫一层柔透玻璃，清晰护眼</div>
           </div>
           <input type="checkbox" data-setting="readingSurface" />
         </div>
       </div>
 
       <div class="card">
-        <h3>一键氛围预设（免调参）</h3>
+        <h3>一键氛围预设</h3>
         <div id="presetGrid" class="preset-grid"></div>
       </div>
 
       <div class="card">
         <h3>
-          <span>主题字体（中英文同步适配）</span>
-          <span id="fontActiveBadge" class="badge">跟随主题</span>
-        </h3>
-        <div id="fontGrid" class="font-grid"></div>
-        <div id="fontDescText" class="sub-txt" style="margin-top:7px;line-height:1.45;"></div>
-        <div id="customFontRow" class="row-actions" style="display:none;margin-top:8px;">
-          <input id="customFontInput" type="text" placeholder="输入本机字体名，如 霞鹜文楷、Maple Mono、PingFang SC" />
-          <button id="btnApplyCustomFont" type="button" class="btn primary">应用</button>
-        </div>
-      </div>
-
-      <div class="card">
-        <h3>
-          <span>壁纸画廊（支持浅色 / 深色 / 自选）</span>
+          <span>壁纸与细节</span>
           <label class="btn primary" style="cursor:pointer;">
             + 选择图片
             <input id="wpUploadInput" type="file" accept="image/*" style="display:none;" />
           </label>
         </h3>
-        <div id="wpDropzone" class="dropzone">
-          拖放图片到此处、点击右上角按钮，或按 <b>Ctrl+V / ⌘V</b> 粘贴截图即可设为壁纸
-        </div>
         <div class="filter-pills" id="wpFilters">
           <button type="button" class="f-pill active" data-filter="all">全部</button>
-          <button type="button" class="f-pill" data-filter="light">☀ 浅色适配</button>
-          <button type="button" class="f-pill" data-filter="dark">🌙 深色适配</button>
-          <button type="button" class="f-pill" data-filter="custom">🖼 我的壁纸</button>
+          <button type="button" class="f-pill" data-filter="light">☀ 浅色</button>
+          <button type="button" class="f-pill" data-filter="dark">🌙 深色</button>
+          <button type="button" class="f-pill" data-filter="custom">🖼 自选</button>
         </div>
         <div id="wpGrid" class="wp-grid"></div>
-        <div class="row-actions" style="margin-top:9px;">
-          <input id="wpPathInput" type="text" placeholder="或粘贴本地图片路径，如 C:\\Pictures\\bg.jpg" />
-          <button id="btnImportPath" type="button" class="btn">导入</button>
-        </div>
         <div id="wpUploadMsg" class="sub-txt" style="margin-top:5px;"></div>
 
         <details class="advanced">
-          <summary>构图与画质精细微调</summary>
+          <summary><span>📥 拖放 / 本地路径导入</span></summary>
+          <div id="wpDropzone" class="dropzone" style="margin-top:8px;">
+            拖放图片到此处，或按 <b>Ctrl+V / ⌘V</b> 粘贴截图设为壁纸
+          </div>
+          <div class="row-actions" style="margin-top:6px;">
+            <input id="wpPathInput" type="text" placeholder="或粘贴本地图片路径，如 C:\\Pictures\\bg.jpg" />
+            <button id="btnImportPath" type="button" class="btn">导入</button>
+          </div>
+        </details>
+
+        <details class="advanced">
+          <summary><span>🔤 主题字体</span><span id="fontActiveBadge" class="muted" style="font-size:11px;margin-left:auto;">跟随主题</span></summary>
+          <div id="fontGrid" class="font-grid" style="margin-top:8px;"></div>
+          <div id="fontDescText" class="sub-txt" style="margin-top:6px;line-height:1.45;"></div>
+          <div id="customFontRow" class="row-actions" style="display:none;margin-top:7px;">
+            <input id="customFontInput" type="text" placeholder="输入本机字体名，如 霞鹜文楷、Maple Mono、PingFang SC" />
+            <button id="btnApplyCustomFont" type="button" class="btn primary">应用</button>
+          </div>
+        </details>
+
+        <details class="advanced">
+          <summary><span>🎚️ 构图与画质微调</span></summary>
           <div class="sub-txt" style="margin:8px 0 5px;">构图焦点（人物壁纸推荐「偏上」）</div>
           <div id="segPos" class="seg">
             <button type="button" data-pos="top">偏上构图</button>
@@ -650,61 +661,57 @@ export function createSidebarHtml() {
 
     <!-- Tab 1B: Modular DIY & Plugin Conflict Detection -->
     <section id="tab-modules" class="panel">
-      <div class="card" id="officialVerCard">
-        <h3>
-          <span>🏛️ Antigravity 官方版本状态</span>
-          <span id="offVerBadge" class="badge">检测中...</span>
-        </h3>
-        <div id="offVerMeta" class="sub-txt" style="line-height:1.55;">正在读取本机 Antigravity 官方客户端版本与页面 DOM 锚点健康状态...</div>
-        <div class="row-actions" style="margin-top:9px;flex-wrap:wrap;">
-          <button id="btnSafeMode" type="button" class="btn">🛡️ 一键安全模式（全部静音）</button>
-          <button id="btnUninstallPlugin" type="button" class="btn" style="border-color:rgba(248,113,113,0.5);color:var(--agy-err);">🗑️ 一键彻底卸载本插件</button>
-        </div>
-        <label style="display:flex;align-items:center;gap:6px;margin-top:7px;font-size:11px;color:var(--agy-text-muted);cursor:pointer;user-select:none;">
-          <input id="chkUninstallWipeData" type="checkbox" style="width:14px;height:14px;" />
-          <span>卸载时同时清除个人设置与自定义壁纸（默认保留以便后续重装）</span>
-        </label>
-        <div id="offActionMsg" class="sub-txt" style="margin-top:5px;"></div>
-      </div>
-
       <div class="card">
         <h3>
-          <span>🛡️ 插件冲突检测中心</span>
-          <span id="cfStatusBadge" class="badge">扫描中...</span>
+          <span>🧩 功能模块</span>
+          <span id="modEnabledCount" class="muted" style="font-size:11px;">11 / 14</span>
         </h3>
-        <div class="sub-txt" id="cfSummaryText">自动扫描已安装插件、页面实时 DOM 注入与外部底层代理 (DLL / DYLD / LD_PRELOAD)，精准指出哪项模块与哪款插件冲突。</div>
-        <div class="stats-grid" style="margin-top:8px;">
-          <div class="stat-box"><div class="stat-label">已扫描插件</div><div id="cfScanned" class="stat-val">0</div></div>
-          <div class="stat-box"><div class="stat-label">活跃冲突（需处理）</div><div id="cfActive" class="stat-val">0</div></div>
-          <div class="stat-box"><div class="stat-label">已安全避让</div><div id="cfAvoided" class="stat-val">0</div></div>
-          <div class="stat-box"><div class="stat-label">已停用插件重叠</div><div id="cfInactive" class="stat-val">0</div></div>
-        </div>
-        <div class="row-actions" style="margin-top:9px;flex-wrap:wrap;">
-          <button id="btnRescanConflicts" type="button" class="btn">↻ 重新扫描冲突</button>
-          <button id="btnAvoidAllConflicts" type="button" class="btn primary" style="display:none;">🛡️ 一键避让全部活跃冲突</button>
-          <button id="btnOpenWizardModal" type="button" class="btn">✨ 打开 DIY 欢迎向导弹窗</button>
-        </div>
-        <div id="cfActionMsg" class="sub-txt" style="margin-top:6px;"></div>
-        <div id="cfConflictList" style="margin-top:9px;"></div>
-        <details class="advanced" style="margin-top:8px;">
-          <summary>查看已扫描的全部插件明细</summary>
-          <div id="cfPluginList" style="margin-top:8px;"></div>
-        </details>
-      </div>
-
-      <div class="card">
-        <h3>
-          <span>🧩 全功能模块化 DIY（13 项独立开关）</span>
-          <span id="modEnabledCount" class="muted">12 / 13</span>
-        </h3>
-        <div class="sub-txt" style="margin-bottom:8px;">只勾选你需要的功能；取消勾选后对应模块会立即停止注入与事件监听，与其他插件和平共存。</div>
-        <div class="filter-pills" id="modProfileBtns">
+        <div class="filter-pills" id="modProfileBtns" style="margin-bottom:7px;">
           <button type="button" class="f-pill" data-mprof="full">✨ 全能满血</button>
           <button type="button" class="f-pill" data-mprof="smart-avoid">🛡️ 智能防冲突</button>
-          <button type="button" class="f-pill" data-mprof="efficiency">⚡ 纯效率 (关美化)</button>
-          <button type="button" class="f-pill" data-mprof="visual">🎨 纯美学轻享</button>
+          <button type="button" class="f-pill" data-mprof="efficiency">⚡ 纯效率</button>
+          <button type="button" class="f-pill" data-mprof="visual">🎨 纯美学</button>
         </div>
         <div id="modToggleList"></div>
+      </div>
+
+      <div class="card" id="officialVerCard">
+        <h3>
+          <span>🛡️ 兼容与冲突检测</span>
+          <span id="cfStatusBadge" class="badge">扫描中...</span>
+        </h3>
+        <div class="sub-txt" id="cfSummaryText">仅检测实际产生页面注入冲突的插件。</div>
+        <div class="row-actions" style="margin-top:8px;flex-wrap:wrap;">
+          <button id="btnRescanConflicts" type="button" class="btn">↻ 重新扫描</button>
+          <button id="btnAvoidAllConflicts" type="button" class="btn primary" style="display:none;">🛡️ 一键避让</button>
+          <button id="btnOpenWizardModal" type="button" class="btn">✨ 模块向导</button>
+        </div>
+        <div id="cfActionMsg" class="sub-txt" style="margin-top:5px;"></div>
+        <div id="cfConflictList" style="margin-top:8px;"></div>
+
+        <details class="advanced">
+          <summary><span>📊 扫描详情、版本健康与安全维护</span><span id="offVerBadge" class="badge" style="margin-left:auto;">检测中...</span></summary>
+          <div class="stats-grid" style="margin-top:8px;">
+            <div class="stat-box"><div class="stat-label">已扫描插件</div><div id="cfScanned" class="stat-val">0</div></div>
+            <div class="stat-box"><div class="stat-label">活跃冲突</div><div id="cfActive" class="stat-val">0</div></div>
+            <div class="stat-box"><div class="stat-label">已避让</div><div id="cfAvoided" class="stat-val">0</div></div>
+            <div class="stat-box"><div class="stat-label">已停用重叠</div><div id="cfInactive" class="stat-val">0</div></div>
+          </div>
+          <div id="offVerMeta" class="sub-txt" style="margin-top:8px;line-height:1.5;">正在读取 Antigravity 官方客户端版本与页面 DOM 锚点健康状态...</div>
+          <div class="row-actions" style="margin-top:8px;flex-wrap:wrap;">
+            <button id="btnSafeMode" type="button" class="btn">🛡️ 安全模式（全部静音）</button>
+            <button id="btnUninstallPlugin" type="button" class="btn" style="border-color:rgba(248,113,113,0.5);color:var(--agy-err);">🗑️ 一键彻底卸载本插件</button>
+          </div>
+          <label style="display:flex;align-items:center;gap:6px;margin-top:6px;font-size:11px;color:var(--agy-text-muted);cursor:pointer;user-select:none;">
+            <input id="chkUninstallWipeData" type="checkbox" style="width:14px;height:14px;" />
+            <span>卸载时同时清除个人设置与自定义壁纸（默认保留以便后续重装）</span>
+          </label>
+          <div id="offActionMsg" class="sub-txt" style="margin-top:5px;"></div>
+          <details class="advanced" style="margin-top:8px;">
+            <summary><span>已扫描插件明细</span></summary>
+            <div id="cfPluginList" style="margin-top:8px;"></div>
+          </details>
+        </details>
       </div>
     </section>
 
@@ -713,7 +720,7 @@ export function createSidebarHtml() {
       <div class="card">
         <h3><span>当前会话上下文</span> <span id="ctxModel" class="muted"></span></h3>
         <div class="gauge-row">
-          <svg width="68" height="68" viewBox="0 0 72 72">
+          <svg width="64" height="64" viewBox="0 0 72 72">
             <circle cx="36" cy="36" r="29" fill="none" stroke="rgba(148,163,184,0.28)" stroke-width="6"/>
             <circle id="ctxArc" cx="36" cy="36" r="29" fill="none" stroke="#38bdf8" stroke-width="6"
               stroke-linecap="round" stroke-dasharray="182.2" stroke-dashoffset="182.2" transform="rotate(-90 36 36)"/>
@@ -724,16 +731,10 @@ export function createSidebarHtml() {
             <div id="ctxSubStats" class="sub-txt">缓存命中 — · 速率 —</div>
           </div>
         </div>
-        <div class="stats-grid">
-          <div class="stat-box"><div class="stat-label">缓存读取</div><div id="ctxCached" class="stat-val">0</div></div>
-          <div class="stat-box"><div class="stat-label">未缓存输入</div><div id="ctxUncached" class="stat-val">0</div></div>
-          <div class="stat-box"><div class="stat-label">思考 Token</div><div id="ctxThink" class="stat-val">0</div></div>
-          <div class="stat-box"><div class="stat-label">回复输出</div><div id="ctxReply" class="stat-val">0</div></div>
-        </div>
-        <div class="toggle-row" style="margin-top:9px;border-top:1px solid var(--agy-border);padding-top:9px;">
+        <div class="toggle-row" style="margin-top:8px;border-top:1px solid var(--agy-border);padding-top:8px;">
           <div>
-            <div class="toggle-title">对话结束自动压缩上下文 (/compact)</div>
-            <div class="toggle-sub">当前上下文超过下方阈值时，等本轮回复结束后自动压缩</div>
+            <div class="toggle-title">超阈值自动压缩 (/compact)</div>
+            <div class="toggle-sub">本轮结束后自动释放超限上下文</div>
           </div>
           <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
             <button id="btnCompactNow" type="button" class="btn primary" style="padding:4px 9px;font-size:11px;">⚡ 立即压缩</button>
@@ -744,10 +745,19 @@ export function createSidebarHtml() {
           <div class="slider-head"><span>自动压缩触发阈值</span><span id="valAutoCompact">80%</span></div>
           <input id="rngAutoCompact" type="range" min="40" max="95" step="1" value="80" />
         </div>
+        <details class="advanced">
+          <summary><span>Token 构成明细</span></summary>
+          <div class="stats-grid" style="margin-top:8px;">
+            <div class="stat-box"><div class="stat-label">缓存读取</div><div id="ctxCached" class="stat-val">0</div></div>
+            <div class="stat-box"><div class="stat-label">未缓存输入</div><div id="ctxUncached" class="stat-val">0</div></div>
+            <div class="stat-box"><div class="stat-label">思考 Token</div><div id="ctxThink" class="stat-val">0</div></div>
+            <div class="stat-box"><div class="stat-label">回复输出</div><div id="ctxReply" class="stat-val">0</div></div>
+          </div>
+        </details>
       </div>
 
       <div class="card">
-        <h3>模型配额与重置时间（实时）</h3>
+        <h3>模型配额与重置时间</h3>
         <div id="quotaList" class="sub-txt">读取中...</div>
       </div>
 
@@ -760,157 +770,160 @@ export function createSidebarHtml() {
           <div class="stat-box"><div class="stat-label">累计总量</div><div id="tokAll" class="stat-val">0</div><div id="usdAll" class="sub-txt">$0.00</div></div>
         </div>
         <div id="dailyChart" class="daily-chart"></div>
-        <div id="modelUsageList" style="margin-top:8px;"></div>
+        <details class="advanced">
+          <summary><span>各模型用量分布</span></summary>
+          <div id="modelUsageList" style="margin-top:8px;"></div>
+        </details>
       </div>
     </section>
 
-    <!-- Tab 3: No-TUN Proxy Bridge, Gemini Model Picker, Auto Chinese & Updates -->
+    <!-- Tab 3: Settings, Default Shortcut CDP Repair, Fallback No-TUN Proxy & Updates -->
     <section id="tab-ui" class="panel">
-      <div class="card" id="noTunCard">
-        <h3>
-          <span>🌐 免 TUN 代理助手</span>
-          <span id="noTunBadge" class="badge">检测中...</span>
-        </h3>
-        <div class="sub-txt" id="noTunDesc">开启后仅需保留梯子的普通「系统代理」，无需开启 TUN 虚拟网卡即可正常使用 Antigravity（纯原生启动、不改 app.asar、零底层注入，系统代理下云对话原生直通）。</div>
-        <div id="noTunDesktopTip" style="margin-top:8px;padding:8px 10px;border-radius:10px;background:rgba(56,189,248,0.1);border:1px solid rgba(56,189,248,0.34);font-size:11px;color:var(--agy-text-sub);line-height:1.55;">
-          <div style="font-weight:700;color:var(--agy-text);margin-bottom:3px;">📌 桌面快捷方式使用提示</div>
-          <div>1. 首次启用本插件会自动在桌面生成 <b>Antigravity (免 TUN)</b> 启动入口（零修改原程序，不影响其他软件）。</div>
-          <div>2. <b>日常用法</b>：梯子仅开普通「系统代理」并关闭 TUN 模式，双击桌面 <b>Antigravity (免 TUN)</b> 图标（或点下方重启按钮）即可畅连。</div>
-          <div>3. 点击「↩ 关闭免 TUN」会自动删除免 TUN 启动入口并还原环境变量（默认保留调试端口确保汉化/仪表持续生效）。</div>
-        </div>
-        <div id="noTunMetaBox" style="margin-top:8px;padding:8px 10px;border-radius:10px;background:var(--agy-card-alt);border:1px solid var(--agy-border);font-size:11px;color:var(--agy-text-sub);line-height:1.6;"></div>
-
-        <div class="toggle-row" style="margin-top:6px;">
-          <div>
-            <div class="toggle-title">启用免 TUN 代理模式</div>
-            <div class="toggle-sub">启动 Antigravity 时自动为底层 language_server 注入代理环境变量与 NO_PROXY</div>
-          </div>
-          <input id="chkNoTunEnabled" type="checkbox" />
-        </div>
-
-        <div class="sub-txt" style="margin:6px 0 5px;">代理地址来源</div>
-        <div id="segNoTunSource" class="seg" style="grid-template-columns:1fr 1fr;">
-          <button type="button" data-src="auto">⚡ 自动跟随系统代理</button>
-          <button type="button" data-src="manual">✏ 手动指定端口</button>
-        </div>
-
-        <div id="noTunManualRow" class="row-actions" style="margin-top:8px;">
-          <input id="inpNoTunUrl" type="text" placeholder="如 http://127.0.0.1:7897（留空自动探测）" />
-          <button id="btnProxyApply" type="button" class="btn primary">保存应用</button>
-        </div>
-        <div id="proxyPortChips" class="filter-pills" style="margin:7px 0 4px;"></div>
-
-        <div class="toggle-row" style="margin-top:4px;">
-          <div>
-            <div class="toggle-title" id="noTunShortcutTitle">模式一：专属免 TUN 启动器 & 快捷方式接管（推荐）</div>
-            <div class="toggle-sub" id="noTunShortcutSub">仅对 Antigravity 生效，零污染电脑其他软件；自动备份原快捷方式，关闭即还原</div>
-          </div>
-          <input id="chkNoTunShortcuts" type="checkbox" />
-        </div>
-        <div class="toggle-row" id="noTunStartMenuRow">
-          <div>
-            <div class="toggle-title" id="noTunStartMenuTitle">同时往「开始菜单」发一份快捷方式</div>
-            <div class="toggle-sub" id="noTunStartMenuSub">在开始菜单程序目录同步生成「Antigravity (免 TUN).lnk」，支持 Win 键搜索直达与固定到开始屏幕</div>
-          </div>
-          <input id="chkNoTunStartMenu" type="checkbox" />
-        </div>
-        <div class="toggle-row">
-          <div>
-            <div class="toggle-title" id="noTunUserEnvTitle">模式二：同步到 Windows 用户级环境变量</div>
-            <div class="toggle-sub" id="noTunUserEnvSub">写入 HTTP_PROXY / HTTPS_PROXY / NO_PROXY，让任务栏固定图标与命令行 agy 也直接免 TUN</div>
-          </div>
-          <input id="chkNoTunUserEnv" type="checkbox" />
-        </div>
-
-        <div class="row-actions" style="margin-top:9px;flex-wrap:wrap;">
-          <button id="btnProxyTest" type="button" class="btn">🔍 测试代理连通性</button>
-          <button id="btnProxyDesktop" type="button" class="btn">🖥 生成桌面图标</button>
-          <button id="btnProxyRestart" type="button" class="btn primary">⚡ 重启进入免 TUN 模式</button>
-          <button id="btnProxyRestore" type="button" class="btn">↩ 关闭免 TUN（保留汉化/仪表）</button>
-          <button id="btnProxyRestoreFull" type="button" class="btn" title="完全恢复官方快捷方式原始空参数（含移除调试端口）">🧹 彻底还原（含调试端口）</button>
-        </div>
-        <div id="noTunMsg" class="sub-txt" style="margin-top:6px;"></div>
-
-        <div id="cliProxyBox" style="margin-top:10px;padding:9px 10px;border-radius:10px;background:var(--agy-card-alt);border:1px solid var(--agy-border);">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:4px;">
-            <span style="font-size:12px;font-weight:700;color:var(--agy-text);">💻 命令行 CLI 代理支持（agy / 终端）</span>
-            <span id="cliProxyBadge" class="badge">支持</span>
-          </div>
-          <div id="cliProxyDesc" class="sub-txt" style="line-height:1.5;">勾选上方「模式二：同步用户级环境变量」后，新开终端直接运行 CLI 即可自动走代理；若不想影响全局终端，也可复制下方单次命令或使用独立包装脚本 <code>agy-proxy</code>：</div>
-          <div id="cliProxyCmd" style="margin-top:6px;padding:6px 8px;border-radius:8px;background:var(--agy-input-bg);border:1px solid var(--agy-border);font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:10.5px;color:var(--agy-text);word-break:break-all;user-select:all;"></div>
-          <div class="row-actions" style="margin-top:6px;flex-wrap:wrap;">
-            <button id="btnCopyCliCmd" type="button" class="btn">📋 复制 CLI 代理命令</button>
-            <button id="btnCopyCliWrapper" type="button" class="btn">📋 复制 agy-proxy 脚本路径</button>
-          </div>
-        </div>
-      </div>
-
       <div class="card">
-        <h3>Gemini 星尘模型选择器</h3>
-        <div class="toggle-row">
-          <div>
-            <div class="toggle-title">启用星尘滑条并自动屏蔽原生下拉菜单</div>
-            <div class="toggle-sub">悬浮于对话框正上方，支持 ⚡ Orchestrator 与点击切换模型家族；按住 Shift 点击可开原生菜单</div>
-          </div>
-          <input type="checkbox" data-setting="geminiModelPicker" />
-        </div>
-        <div class="preview-strip">
-          <div style="display:flex;justify-content:space-between;align-items:center;font-size:11.5px;">
-            <span>⚡</span>
-            <strong style="background:linear-gradient(90deg,#60a5fa,#a78bfa,#38bdf8);-webkit-background-clip:text;-webkit-text-fill-color:transparent;">XHigh › Gemini 4 Neon</strong>
-            <span>↻</span>
-          </div>
-          <div class="preview-bar"><span class="preview-thumb"></span></div>
-        </div>
-      </div>
-
-      <div class="card">
-        <h3>界面自动汉化（zh-CN）</h3>
+        <h3>界面与交互</h3>
         <div class="toggle-row">
           <div>
             <div class="toggle-title">自动汉化 Antigravity 界面</div>
-            <div class="toggle-sub">跳过对话正文与代码块，关闭后即时还原英文</div>
+            <div class="toggle-sub">智能跳过对话正文与代码块</div>
           </div>
           <input type="checkbox" data-setting="autoChinese" />
         </div>
-      </div>
-
-      <div class="card">
-        <h3>左侧监控台、左下角状态卡、思维链 & 底栏胶囊（✦）</h3>
+        <div style="margin:2px 0 8px;">
+          <div class="sub-txt" style="margin-bottom:5px;">插件自身界面语言</div>
+          <div class="seg" id="segUiLang">
+            <button type="button" data-uilang="auto">跟随汉化</button>
+            <button type="button" data-uilang="zh-CN" data-i18n-skip="1">简体中文</button>
+            <button type="button" data-uilang="en" data-i18n-skip="1">English</button>
+          </div>
+        </div>
         <div class="toggle-row">
           <div>
-            <div class="toggle-title">运行中实时显示思维链与步骤心跳提示</div>
-            <div class="toggle-sub">任务执行时实时展示当前思考摘要、正在调用的工具与连接心跳，避免只看计时器以为掉线</div>
+            <div class="toggle-title">Gemini 星尘模型滑条</div>
+            <div class="toggle-sub">Shift 点击可唤出原生模型菜单</div>
+          </div>
+          <input type="checkbox" data-setting="geminiModelPicker" />
+        </div>
+        <div class="toggle-row">
+          <div>
+            <div class="toggle-title">实时思维链与步骤心跳</div>
+            <div class="toggle-sub">长任务时实时显示当前思考与工具</div>
           </div>
           <input type="checkbox" data-setting="showLiveThoughtChain" />
         </div>
         <div class="toggle-row">
           <div>
-            <div class="toggle-title">在左侧导航栏显示「监控台」入口</div>
-            <div class="toggle-sub">点开后在右侧全屏展示总 Token、美元、缓存节省与模型统计</div>
+            <div class="toggle-title">左侧栏「监控台」入口</div>
+            <div class="toggle-sub">全屏查看 Token、费用与缓存节省</div>
           </div>
           <input type="checkbox" data-setting="showSidebarMonitor" />
         </div>
         <div class="toggle-row">
           <div>
-            <div class="toggle-title">在左下角显示配额重置 & 上下文压缩卡片</div>
-            <div class="toggle-sub">固定于左侧栏「设置」上方，随时查看 5h/周额度重置倒计时并一键压缩或拖动阈值</div>
+            <div class="toggle-title">左下角配额与压缩状态卡</div>
+            <div class="toggle-sub">常驻显示 5h/周倒计时与压缩控制</div>
           </div>
           <input type="checkbox" data-setting="showSidebarDock" />
         </div>
         <div class="toggle-row">
           <div>
-            <div class="toggle-title">显示底栏美化 & 用量快捷胶囊</div>
-            <div class="toggle-sub">点击胶囊可直接在对话框上方快切深浅色、液态玻璃与壁纸</div>
+            <div class="toggle-title">底栏快捷胶囊与浮窗</div>
+            <div class="toggle-sub">在输入框底栏快速切换主题与用量</div>
           </div>
           <input type="checkbox" data-setting="showContextCapsule" />
         </div>
-        <div class="sub-txt" style="margin:6px 0 5px;">胶囊显示密度（检测到 agy-capsule 时自动精简防重复）</div>
-        <div id="segCapsule" class="seg">
-          <button type="button" data-cap="auto">智能避让</button>
-          <button type="button" data-cap="compact">极简图标</button>
-          <button type="button" data-cap="full">完整数据</button>
+        <details class="advanced">
+          <summary><span>底栏胶囊显示密度</span></summary>
+          <div id="segCapsule" class="seg" style="margin-top:8px;">
+            <button type="button" data-cap="auto">智能避让</button>
+            <button type="button" data-cap="compact">极简图标</button>
+            <button type="button" data-cap="full">完整数据</button>
+          </div>
+        </details>
+      </div>
+
+      <div class="card">
+        <h3>快捷方式与网络代理</h3>
+        <div class="sub-txt" style="line-height:1.5;">Antigravity 2.39+ 已原生支持系统代理，日常无需免 TUN；若仅需启用汉化/美化/仪表盘，修复默认快捷方式即可。</div>
+        <div class="row-actions" style="margin-top:8px;flex-wrap:wrap;">
+          <button id="btnTabRepairCdpOnly" type="button" class="btn primary">🔧 仅修复默认快捷方式</button>
+          <button id="btnTabRepairCdpRestart" type="button" class="btn">⚡ 修复并重启</button>
         </div>
+        <div id="tabCdpRepairMsg" class="sub-txt" style="margin-top:5px;"></div>
+
+        <details class="advanced" id="noTunDrawer">
+          <summary><span>🌐 免 TUN 代理兜底助手（旧版/异常备用）</span><span id="noTunBadge" class="badge" style="margin-left:auto;">未启用</span></summary>
+          <div id="noTunCard" style="margin-top:8px;">
+            <div class="sub-txt" id="noTunDesc">仅需保留普通「系统代理」，无需 TUN 虚拟网卡即可运行 Antigravity（不改程序文件、零底层注入）。</div>
+            <div id="noTunMetaBox" style="margin-top:8px;padding:8px 10px;border-radius:10px;background:var(--agy-card-alt);border:1px solid var(--agy-border);font-size:11px;color:var(--agy-text-sub);line-height:1.6;"></div>
+
+            <div class="toggle-row" style="margin-top:6px;">
+              <div>
+                <div class="toggle-title">启用免 TUN 代理模式</div>
+                <div class="toggle-sub">启动时为底层 language_server 注入代理环境变量</div>
+              </div>
+              <input id="chkNoTunEnabled" type="checkbox" />
+            </div>
+
+            <div class="sub-txt" style="margin:6px 0 5px;">代理地址来源</div>
+            <div id="segNoTunSource" class="seg" style="grid-template-columns:1fr 1fr;">
+              <button type="button" data-src="auto">⚡ 自动跟随系统代理</button>
+              <button type="button" data-src="manual">✏ 手动指定端口</button>
+            </div>
+
+            <div id="noTunManualRow" class="row-actions" style="margin-top:8px;">
+              <input id="inpNoTunUrl" type="text" placeholder="如 http://127.0.0.1:7897（留空自动探测）" />
+              <button id="btnProxyApply" type="button" class="btn primary">保存应用</button>
+            </div>
+            <div id="proxyPortChips" class="filter-pills" style="margin:7px 0 4px;"></div>
+
+            <div class="toggle-row" style="margin-top:4px;">
+              <div>
+                <div class="toggle-title" id="noTunShortcutTitle">模式一：专属免 TUN 启动器 & 快捷方式接管（推荐）</div>
+                <div class="toggle-sub" id="noTunShortcutSub">仅对 Antigravity 生效，零污染电脑其他软件；自动备份原快捷方式，关闭即还原</div>
+              </div>
+              <input id="chkNoTunShortcuts" type="checkbox" />
+            </div>
+            <div class="toggle-row" id="noTunStartMenuRow">
+              <div>
+                <div class="toggle-title" id="noTunStartMenuTitle">同时往「开始菜单」发一份快捷方式</div>
+                <div class="toggle-sub" id="noTunStartMenuSub">在开始菜单程序目录同步生成「Antigravity (免 TUN).lnk」，支持 Win 键搜索直达与固定到开始屏幕</div>
+              </div>
+              <input id="chkNoTunStartMenu" type="checkbox" />
+            </div>
+            <div class="toggle-row">
+              <div>
+                <div class="toggle-title" id="noTunUserEnvTitle">模式二：同步到 Windows 用户级环境变量</div>
+                <div class="toggle-sub" id="noTunUserEnvSub">写入 HTTP_PROXY / HTTPS_PROXY / NO_PROXY，让任务栏固定图标与命令行 agy 也直接免 TUN</div>
+              </div>
+              <input id="chkNoTunUserEnv" type="checkbox" />
+            </div>
+
+            <div class="row-actions" style="margin-top:9px;flex-wrap:wrap;">
+              <button id="btnProxyTest" type="button" class="btn">🔍 测试代理连通性</button>
+              <button id="btnProxyDesktop" type="button" class="btn">🖥 生成桌面图标</button>
+              <button id="btnProxyRestart" type="button" class="btn primary">⚡ 重启进入免 TUN 模式</button>
+              <button id="btnProxyRestore" type="button" class="btn">↩ 关闭免 TUN（保留汉化/仪表）</button>
+              <button id="btnProxyRestoreFull" type="button" class="btn" title="完全恢复官方快捷方式原始空参数（含移除调试端口）">🧹 彻底还原（含调试端口）</button>
+            </div>
+            <div id="noTunMsg" class="sub-txt" style="margin-top:6px;"></div>
+
+            <details class="advanced" style="margin-top:8px;">
+              <summary><span>💻 命令行 CLI 代理与使用说明</span></summary>
+              <div id="cliProxyBox" style="margin-top:8px;padding:9px 10px;border-radius:10px;background:var(--agy-card-alt);border:1px solid var(--agy-border);">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:4px;">
+                  <span style="font-size:12px;font-weight:700;color:var(--agy-text);">💻 命令行 CLI 代理支持（agy / 终端）</span>
+                  <span id="cliProxyBadge" class="badge">支持</span>
+                </div>
+                <div id="cliProxyDesc" class="sub-txt" style="line-height:1.5;">勾选上方「模式二：同步用户级环境变量」后，新开终端直接运行 CLI 即可自动走代理；若不想影响全局终端，也可复制下方单次命令或使用独立包装脚本 <code>agy-proxy</code>：</div>
+                <div id="cliProxyCmd" style="margin-top:6px;padding:6px 8px;border-radius:8px;background:var(--agy-input-bg);border:1px solid var(--agy-border);font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:10.5px;color:var(--agy-text);word-break:break-all;user-select:all;"></div>
+                <div class="row-actions" style="margin-top:6px;flex-wrap:wrap;">
+                  <button id="btnCopyCliCmd" type="button" class="btn">📋 复制 CLI 代理命令</button>
+                  <button id="btnCopyCliWrapper" type="button" class="btn">📋 复制 agy-proxy 脚本路径</button>
+                </div>
+              </div>
+            </details>
+          </div>
+        </details>
       </div>
 
       <div class="card" id="updateCard">
@@ -918,17 +931,16 @@ export function createSidebarHtml() {
           <span>版本与在线更新</span>
           <span id="updCurrentVer" class="muted"></span>
         </h3>
-        <div id="updStatusText" class="sub-txt">从 GitHub Releases 自动检查最新安装包，支持一键无损覆盖并热重载（保留全部个人设置与壁纸）。</div>
+        <div id="updStatusText" class="sub-txt">自动检查 GitHub Releases 最新版，支持无损热更新。</div>
         <div id="updNotesBox" style="display:none;margin-top:8px;padding:8px 10px;border-radius:9px;background:var(--agy-card-alt);border:1px solid var(--agy-border);font-size:11px;color:var(--agy-text-sub);max-height:130px;overflow-y:auto;white-space:pre-wrap;line-height:1.45;"></div>
-        <div class="row-actions" style="margin-top:9px;flex-wrap:wrap;">
+        <div class="row-actions" style="margin-top:8px;flex-wrap:wrap;">
           <button id="btnCheckUpdate" type="button" class="btn">检查更新</button>
           <button id="btnInstallUpdate" type="button" class="btn primary" style="display:none;">⚡ 一键更新并重载</button>
           <a id="lnkReleasePage" class="btn" href="https://github.com/hongyanmo/agy-beautify/releases" target="_blank" rel="noreferrer">GitHub Releases</a>
         </div>
         <div class="toggle-row" style="margin-top:8px;border-top:1px solid var(--agy-border);padding-top:8px;">
           <div>
-            <div class="toggle-title">启动时自动检查 GitHub 新版本</div>
-            <div class="toggle-sub">发现 Release 新版时在底栏浮窗与监控台顶部轻提示</div>
+            <div class="toggle-title">启动时自动检查更新</div>
           </div>
           <input type="checkbox" data-setting="autoCheckUpdate" />
         </div>
@@ -943,8 +955,8 @@ export function createSidebarHtml() {
           <span>🤖 多后端外部子代理省流</span>
           <span id="dshStatusBadge" class="badge">未开启</span>
         </h3>
-        <div class="sub-txt" style="padding:6px 9px;border-radius:8px;background:rgba(245,158,11,0.10);border:1px solid rgba(251,191,36,0.34);line-height:1.45;margin-bottom:8px;">
-          ⚠️ <b>进阶功能（默认关闭 · 100% 零侵入官方通道）</b>：支持 <b>DeepSeek CLI</b>、<b>官方 Codex CLI</b> 与 <b>通用 OpenAI 兼容 API</b>，不改客户端文件、不碰 Google Token。
+        <div class="sub-txt" style="line-height:1.45;margin-bottom:8px;">
+          默认关闭 · 零侵入官方通道，支持 DeepSeek CLI、官方 Codex CLI 与 OpenAI 兼容 API。
         </div>
 
         <div class="toggle-row" style="margin-top:2px;">
@@ -1063,16 +1075,19 @@ export function createSidebarHtml() {
       <!-- Card 2: Live Subagent Execution Monitor -->
       <div class="card">
         <h3>
-          <span>📡 实时运行监控（子 Agent 正在做什么）</span>
+          <span>📡 实时运行监控</span>
           <button id="btnExtClearJobs" type="button" class="btn">清空历史</button>
         </h3>
-        <div class="stats-grid" style="margin-bottom:8px;">
-          <div class="stat-box"><div class="stat-label">有效调度</div><div id="dshStatConvRuns" class="stat-val">0</div></div>
-          <div class="stat-box"><div class="stat-label">外部 Token</div><div id="dshStatTotalTok" class="stat-val">0</div></div>
-          <div class="stat-box"><div class="stat-label">输入缓存命中</div><div id="dshStatCachePct" class="stat-val">0%</div><div id="dshStatCacheSub" style="font-size:9.5px;color:var(--agy-text-sub);margin-top:2px;">不含 Ping</div></div>
-          <div class="stat-box"><div class="stat-label">运行中</div><div id="dshStatRunning" class="stat-val">0</div></div>
-        </div>
         <div id="dshJobList" class="sub-txt">暂无执行记录。点上方「一键编排配方」填入提示词即可开始协作。</div>
+        <details class="advanced">
+          <summary><span>运行统计明细</span></summary>
+          <div class="stats-grid" style="margin-top:8px;">
+            <div class="stat-box"><div class="stat-label">有效调度</div><div id="dshStatConvRuns" class="stat-val">0</div></div>
+            <div class="stat-box"><div class="stat-label">外部 Token</div><div id="dshStatTotalTok" class="stat-val">0</div></div>
+            <div class="stat-box"><div class="stat-label">输入缓存命中</div><div id="dshStatCachePct" class="stat-val">0%</div><div id="dshStatCacheSub" style="font-size:9.5px;color:var(--agy-text-sub);margin-top:2px;">不含 Ping</div></div>
+            <div class="stat-box"><div class="stat-label">运行中</div><div id="dshStatRunning" class="stat-val">0</div></div>
+          </div>
+        </details>
       </div>
 
       <!-- Card 3: All Advanced & Geek Controls Neatly Folded Away by Default -->
@@ -1245,8 +1260,8 @@ export function createSidebarHtml() {
           <span>📱 手机扫码远程控制 Antigravity</span>
           <span id="imGlobalBadge" class="badge">未开启</span>
         </h3>
-        <div class="sub-txt" style="line-height:1.5;">
-          <b>纯原生零依赖 · 后台静默运行 · 免公网 IP</b>：扫码建机器人后，手机发消息直接在<b>后台静默投递</b>，切对话不打扰电脑桌面。支持 <code>/list</code> 查对话、<code>/use 序号</code> 后台静默锁定、<code>/new</code> 后台新建、<code>/shot</code> 截屏与 <code>/approve</code> 审批。
+        <div class="sub-txt" style="line-height:1.45;">
+          纯原生免公网 IP · 后台静默投递，切对话不打扰电脑桌面。
         </div>
 
         <div class="qr-btn-grid">
@@ -1313,26 +1328,28 @@ export function createSidebarHtml() {
         <div class="toggle-row">
           <div>
             <div class="toggle-title">启用远程桥接模块（总开关）</div>
-            <div class="toggle-sub">关闭即彻底断开所有长连接与通知推送</div>
+            <div class="toggle-sub">关闭即断开长连接与推送</div>
           </div>
           <input id="chkImBridgeEnabled" type="checkbox" />
         </div>
-        <div class="toggle-row">
-          <div><div class="toggle-title">✅ 长任务完成时自动推送结果摘要与配额</div></div>
-          <input id="chkImNotifyDone" type="checkbox" checked />
-        </div>
-        <div class="toggle-row">
-          <div><div class="toggle-title">⚠️ 检测到等待审批弹窗时立刻告警（可回复 /approve 放行）</div></div>
-          <input id="chkImNotifyApproval" type="checkbox" checked />
-        </div>
-
-        <div class="row-actions" style="margin-top:8px;flex-wrap:wrap;justify-content:space-between;">
-          <span id="imBoundSummary" class="sub-txt">已绑定账号：飞书 0 · 企微 0</span>
-          <div style="display:flex;gap:6px;">
-            <button id="btnImTestPush" type="button" class="btn">🔔 发测试通知</button>
-            <button id="btnImClearBind" type="button" class="btn">🧹 清空绑定</button>
+        <details class="advanced">
+          <summary><span>🔔 通知策略与绑定管理</span></summary>
+          <div class="toggle-row" style="margin-top:6px;">
+            <div><div class="toggle-title">✅ 长任务完成时自动推送结果摘要与配额</div></div>
+            <input id="chkImNotifyDone" type="checkbox" checked />
           </div>
-        </div>
+          <div class="toggle-row">
+            <div><div class="toggle-title">⚠️ 检测到等待审批弹窗时立刻告警（可回复 /approve 放行）</div></div>
+            <input id="chkImNotifyApproval" type="checkbox" checked />
+          </div>
+          <div class="row-actions" style="margin-top:8px;flex-wrap:wrap;justify-content:space-between;">
+            <span id="imBoundSummary" class="sub-txt">已绑定账号：飞书 0 · 企微 0</span>
+            <div style="display:flex;gap:6px;">
+              <button id="btnImTestPush" type="button" class="btn">🔔 发测试通知</button>
+              <button id="btnImClearBind" type="button" class="btn">🧹 清空绑定</button>
+            </div>
+          </div>
+        </details>
         <div id="imActionMsg" class="sub-txt" style="margin-top:5px;"></div>
       </div>
 
@@ -1442,45 +1459,44 @@ export function createSidebarHtml() {
     <!-- Tab 4: Right-Click Reveal File & Side-Panel Office Preview -->
     <section id="tab-reveal" class="panel">
       <div class="card">
-        <h3>📄 侧边栏 Office 文档预览（Word / Excel / PPT / CSV）</h3>
+        <h3>文档预览与右键定位</h3>
         <div class="toggle-row">
           <div>
-            <div class="toggle-title">启用侧边栏 Office 文档快速预览</div>
-            <div class="toggle-sub">点击对话或文件树中的 .docx / .xlsx / .pptx / .csv 时，直接在右侧预览面板渲染正文、三线表、多工作表与幻灯片，文件改动自动刷新</div>
+            <div class="toggle-title">侧边栏 Office 文档预览</div>
+            <div class="toggle-sub">支持 .docx / .xlsx / .pptx / .csv 实时渲染</div>
           </div>
           <input type="checkbox" data-setting="officePreviewEnabled" />
         </div>
-      </div>
-
-      <div class="card">
-        <h3>文件右键定位设置</h3>
         <div class="toggle-row">
           <div>
-            <div class="toggle-title">启用文件右键菜单（Open in Folder）</div>
-            <div class="toggle-sub">覆盖文件胶囊、Markdown 表格清单、Artifact、变更文件与文件树</div>
+            <div class="toggle-title">启用文件右键定位（Open in Folder）</div>
+            <div class="toggle-sub">覆盖文件胶囊、Markdown 表格、Artifact 与文件树</div>
           </div>
           <input type="checkbox" data-setting="revealEnabled" />
         </div>
-        <div class="toggle-row">
-          <div><div class="toggle-title">识别回复中的行内代码路径</div></div>
-          <input type="checkbox" data-setting="revealDetectCodePaths" />
-        </div>
-        <div class="toggle-row">
-          <div><div class="toggle-title">优先使用系统原生右键菜单</div></div>
-          <input type="checkbox" data-setting="revealUseNativeMenu" />
-        </div>
-        <div class="toggle-row">
-          <div><div class="toggle-title">显示「用默认程序打开」</div></div>
-          <input type="checkbox" data-setting="revealShowOpenFile" />
-        </div>
-        <div class="toggle-row">
-          <div><div class="toggle-title">显示「复制完整路径 / 文件夹路径」</div></div>
-          <input type="checkbox" data-setting="revealShowCopyActions" />
-        </div>
-        <div class="toggle-row">
-          <div><div class="toggle-title">显示「在终端中打开此目录」</div></div>
-          <input type="checkbox" data-setting="revealShowTerminal" />
-        </div>
+        <details class="advanced">
+          <summary><span>右键菜单细项设置</span></summary>
+          <div class="toggle-row" style="margin-top:6px;">
+            <div><div class="toggle-title">识别回复中的行内代码路径</div></div>
+            <input type="checkbox" data-setting="revealDetectCodePaths" />
+          </div>
+          <div class="toggle-row">
+            <div><div class="toggle-title">优先使用系统原生右键菜单</div></div>
+            <input type="checkbox" data-setting="revealUseNativeMenu" />
+          </div>
+          <div class="toggle-row">
+            <div><div class="toggle-title">显示「用默认程序打开」</div></div>
+            <input type="checkbox" data-setting="revealShowOpenFile" />
+          </div>
+          <div class="toggle-row">
+            <div><div class="toggle-title">显示「复制完整路径 / 文件夹路径」</div></div>
+            <input type="checkbox" data-setting="revealShowCopyActions" />
+          </div>
+          <div class="toggle-row">
+            <div><div class="toggle-title">显示「在终端中打开此目录」</div></div>
+            <input type="checkbox" data-setting="revealShowTerminal" />
+          </div>
+        </details>
       </div>
 
       <div class="card">
@@ -1490,11 +1506,13 @@ export function createSidebarHtml() {
           <button id="btnQuickReveal" type="button" class="btn primary">打开文件夹</button>
         </div>
         <div id="quickRevealMsg" class="sub-txt" style="margin-top:5px;"></div>
-      </div>
-
-      <div class="card">
-        <h3><span>最近定位记录</span> <button id="btnClearReveals" type="button" class="btn">清空</button></h3>
-        <div id="revealHistory" class="sub-txt">暂无记录</div>
+        <details class="advanced">
+          <summary><span>最近定位记录</span></summary>
+          <div style="display:flex;justify-content:flex-end;margin:6px 0 4px;">
+            <button id="btnClearReveals" type="button" class="btn">清空</button>
+          </div>
+          <div id="revealHistory" class="sub-txt">暂无记录</div>
+        </details>
       </div>
     </section>
   </div>

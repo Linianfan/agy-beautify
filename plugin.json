@@ -1,8 +1,8 @@
 {
   "name": "agy-beautify",
   "displayName": "AGY Beautify",
-  "version": "2.3.2",
-  "description": "Modular all-in-one Antigravity beautification & productivity suite (v2.3.2): 14 independent DIY modules adapted for Antigravity 2.40.0+ (updated data-selected row styling, Argon/Neon/Extra/Max effort picker, 2.40.0 side-panel & model quota zh-CN i18n, resilient CDP port recovery when DevToolsActivePort is deleted & clear auto-update --updated debug-port repair prompt), side-panel Office preview (Word/Excel/PPT/CSV), Multi-Backend External Subagent Orchestrator (DSH / Codex CLI / OpenAI-Compatible API), Zero-Dependency Feishu & WeCom Smart Robot Remote Control, 6 atmosphere presets & 8 font packs, pure decode speed & TTFT telemetry, Plugin Conflict Detection, Live Chain-of-Thought, No-TUN & CLI proxy, subagent-safe auto-compact, and one-click GitHub Release self-update.",
+  "version": "2.3.3",
+  "description": "Modular all-in-one Antigravity beautification & productivity suite (v2.3.3): 14 independent DIY modules with official plugin UI language toggle (auto / zh-CN / en), layered L1/L2/L3 UI simplification, native Antigravity 2.39+/2.40.0+ system proxy support (No-TUN default-OFF fallback & shortcut-only CDP repair), Windows Electron ASAR handle-lock fix for DSH updater (#19), Codex Desktop App MSIX auto-discovery + GPT-6.3 Astra live models, narrowed conflict detection, narrow-pane popover clamping (#15), custom model-ID regex fix (#14), side-panel Office preview, Feishu/WeCom remote control, 6 atmosphere presets & 8 font packs, TTFT/decode telemetry, Live CoT, and one-click GitHub Release self-update.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
     "/agy-beautify 打开 AGY Beautify 控制台并用手机扫码绑定飞书/企业微信远程控制",

@@ -2,6 +2,9 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFile
 import { homedir } from 'node:os';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { resolveUiLanguage } from './ui_i18n.mjs';
+
+export { resolveUiLanguage };
 
 export const ONBOARDING_VERSION = 1;
 
@@ -119,12 +122,12 @@ export const MODULES_CATALOG = [
   {
     id: 'noTunProxy',
     settingKey: 'noTunModuleEnabled',
-    name: '免 TUN 代理助手 (跨平台快捷方式)',
+    name: '免 TUN 代理兜底助手 (旧版/异常备用)',
     shortName: '免 TUN 代理',
     icon: '🌐',
     category: '网络系统',
-    desc: '零改原程序、零 DLL 注入，支持 Windows/macOS/Linux 自动生成免 TUN 启动入口与连通性测速',
-    defaultEnabled: true,
+    desc: 'Antigravity 2.39+ 已原生支持系统代理，默认关闭作兜底备用；系统代理异常时可按需开启生成免 TUN 入口',
+    defaultEnabled: false,
     conflictRisk: 'high',
   },
   {
@@ -166,7 +169,7 @@ export const MODULE_PROFILES = [
   {
     id: 'full',
     name: '✨ 全能满血版',
-    desc: '开启全部 12 项功能模块',
+    desc: '开启全部常用核心模块（不含进阶与兜底模块）',
     patch: {
       appearanceEnabled: true,
       autoChinese: true,
@@ -178,7 +181,7 @@ export const MODULE_PROFILES = [
       showContextCapsule: true,
       officePreviewEnabled: true,
       revealEnabled: true,
-      noTunModuleEnabled: true,
+      noTunModuleEnabled: false,
       autoCheckUpdate: true,
     },
   },
@@ -197,7 +200,7 @@ export const MODULE_PROFILES = [
       showContextCapsule: true,
       officePreviewEnabled: true,
       revealEnabled: true,
-      noTunModuleEnabled: true,
+      noTunModuleEnabled: false,
       autoCheckUpdate: true,
     },
   },
@@ -229,8 +232,9 @@ export const DEFAULT_SETTINGS = {
   lastSeenOfficialVersion: '',
   // Module 1: Gemini-style model & effort picker
   geminiModelPicker: true,
-  // Module 2: Auto Chinese localization
+  // Module 2: Auto Chinese localization & Plugin own UI language
   autoChinese: true,
+  uiLanguage: 'auto', // 'auto' | 'zh-CN' | 'en'
   // Module 3: Context & token telemetry footer pill + Sidebar Monitor + Auto Compact
   showContextCapsule: true,
   showQuotaInFooter: true,
@@ -269,8 +273,8 @@ export const DEFAULT_SETTINGS = {
   wallpaperSaturation: 1.12,
   // Module 8: Built-in GitHub Release Auto-Updater
   autoCheckUpdate: true,
-  // Module 9: No-TUN Proxy Bridge (Antigravity-scoped proxy injection without TUN mode)
-  noTunModuleEnabled: true,
+  // Module 9: No-TUN Proxy Bridge (Antigravity 2.39+ supports system proxy natively; fallback default OFF)
+  noTunModuleEnabled: false,
   noTunEnabled: false,
   noTunSource: 'auto', // 'auto' | 'manual'
   noTunProxyUrl: '',
@@ -1015,6 +1019,7 @@ export function sanitizeSettings(raw) {
     lastSeenOfficialVersion: typeof obj.lastSeenOfficialVersion === 'string' ? obj.lastSeenOfficialVersion.trim().slice(0, 40) : '',
     geminiModelPicker: bool('geminiModelPicker', DEFAULT_SETTINGS.geminiModelPicker),
     autoChinese: bool('autoChinese', DEFAULT_SETTINGS.autoChinese),
+    uiLanguage: oneOf(obj.uiLanguage, ['auto', 'zh-CN', 'en'], DEFAULT_SETTINGS.uiLanguage),
     showContextCapsule: bool('showContextCapsule', DEFAULT_SETTINGS.showContextCapsule),
     showQuotaInFooter: bool('showQuotaInFooter', DEFAULT_SETTINGS.showQuotaInFooter),
     compactCapsule: oneOf(obj.compactCapsule, ['auto', 'compact', 'full'], DEFAULT_SETTINGS.compactCapsule),
@@ -1049,7 +1054,9 @@ export function sanitizeSettings(raw) {
     wallpaperBrightness: clamp(obj.wallpaperBrightness, 0.5, 1.35, DEFAULT_SETTINGS.wallpaperBrightness),
     wallpaperSaturation: clamp(obj.wallpaperSaturation, 0.6, 1.6, DEFAULT_SETTINGS.wallpaperSaturation),
     autoCheckUpdate: bool('autoCheckUpdate', DEFAULT_SETTINGS.autoCheckUpdate),
-    noTunModuleEnabled: bool('noTunModuleEnabled', DEFAULT_SETTINGS.noTunModuleEnabled),
+    noTunModuleEnabled: typeof obj.noTunModuleEnabled === 'boolean'
+      ? obj.noTunModuleEnabled
+      : (bool('noTunEnabled', DEFAULT_SETTINGS.noTunEnabled) ? true : DEFAULT_SETTINGS.noTunModuleEnabled),
     noTunEnabled: bool('noTunEnabled', DEFAULT_SETTINGS.noTunEnabled),
     noTunSource: oneOf(obj.noTunSource, ['auto', 'manual'], DEFAULT_SETTINGS.noTunSource),
     noTunProxyUrl: typeof obj.noTunProxyUrl === 'string' ? obj.noTunProxyUrl.trim().slice(0, 180) : DEFAULT_SETTINGS.noTunProxyUrl,

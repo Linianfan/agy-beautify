@@ -2,40 +2,44 @@ import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, r
 import { homedir } from 'node:os';
 import { basename, dirname, extname, join, relative } from 'node:path';
 import { resolveAntigravityExecutable } from './proxy_bridge.mjs';
+import { rawFs, withNoAsar } from './raw_fs.mjs';
 import { MODULES_CATALOG } from './settings.mjs';
 
 export const TESTED_OFFICIAL_VERSION = '2.40.0';
 const TESTED_ELECTRON_VERSION = '44.9.1';
 
 export function readPackageVersionFromAsar(asarPath) {
-  if (!asarPath || !existsSync(asarPath)) return '';
-  let fd = -1;
-  try {
-    fd = openSync(asarPath, 'r');
-    const hdr = Buffer.alloc(16);
-    if (readSync(fd, hdr, 0, 16, 0) < 16) return '';
-    const headerSize = hdr.readUInt32LE(4);
-    const jsonLen = hdr.readUInt32LE(12);
-    if (headerSize < 8 || jsonLen < 2 || jsonLen > 16 * 1024 * 1024 || jsonLen > headerSize) return '';
-    const metaBuf = Buffer.alloc(jsonLen);
-    if (readSync(fd, metaBuf, 0, jsonLen, 16) < jsonLen) return '';
-    const meta = JSON.parse(metaBuf.toString('utf8'));
-    const entry = meta?.files?.['package.json'];
-    if (!entry || entry.unpacked || !entry.size || entry.size > 256 * 1024) return '';
-    const offset = Number(entry.offset);
-    if (!Number.isFinite(offset) || offset < 0) return '';
-    const pkgBuf = Buffer.alloc(entry.size);
-    if (readSync(fd, pkgBuf, 0, entry.size, 8 + headerSize + offset) < entry.size) return '';
-    const pkg = JSON.parse(pkgBuf.toString('utf8'));
-    const ver = String(pkg?.version || '').trim();
-    return /^\d+(\.\d+){1,3}/.test(ver) ? ver : '';
-  } catch {
-    return '';
-  } finally {
-    if (fd >= 0) {
-      try { closeSync(fd); } catch {}
+  if (!asarPath) return '';
+  return withNoAsar(() => {
+    if (!rawFs.existsSync(asarPath)) return '';
+    let fd = -1;
+    try {
+      fd = rawFs.openSync(asarPath, 'r');
+      const hdr = Buffer.alloc(16);
+      if (rawFs.readSync(fd, hdr, 0, 16, 0) < 16) return '';
+      const headerSize = hdr.readUInt32LE(4);
+      const jsonLen = hdr.readUInt32LE(12);
+      if (headerSize < 8 || jsonLen < 2 || jsonLen > 16 * 1024 * 1024 || jsonLen > headerSize) return '';
+      const metaBuf = Buffer.alloc(jsonLen);
+      if (rawFs.readSync(fd, metaBuf, 0, jsonLen, 16) < jsonLen) return '';
+      const meta = JSON.parse(metaBuf.toString('utf8'));
+      const entry = meta?.files?.['package.json'];
+      if (!entry || entry.unpacked || !entry.size || entry.size > 256 * 1024) return '';
+      const offset = Number(entry.offset);
+      if (!Number.isFinite(offset) || offset < 0) return '';
+      const pkgBuf = Buffer.alloc(entry.size);
+      if (rawFs.readSync(fd, pkgBuf, 0, entry.size, 8 + headerSize + offset) < entry.size) return '';
+      const pkg = JSON.parse(pkgBuf.toString('utf8'));
+      const ver = String(pkg?.version || '').trim();
+      return /^\d+(\.\d+){1,3}/.test(ver) ? ver : '';
+    } catch {
+      return '';
+    } finally {
+      if (fd >= 0) {
+        try { rawFs.closeSync(fd); } catch {}
+      }
     }
-  }
+  });
 }
 
 function compareLooseVersion(a, b) {
@@ -47,6 +51,17 @@ function compareLooseVersion(a, b) {
     if (x !== y) return x > y ? 1 : -1;
   }
   return 0;
+}
+
+/**
+ * Strip JS/CSS block and line comments while preserving quoted/template string literals.
+ */
+function stripCodeComments(text) {
+  const src = String(text || '');
+  return src.replace(
+    /("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`)|\/\*[\s\S]*?\*\/|\/\/[^\r\n]*/g,
+    (m, strLit) => (strLit ? strLit : ' '),
+  );
 }
 
 function resolveCandidateInstallDirs(antigravityInstallDir, antigravityExe) {
@@ -318,7 +333,10 @@ function analyzeInstalledPlugin(pluginDir, dirName, configJson) {
 
   const files = collectPluginFiles(pluginDir);
   const fileNames = files.map(f => f.rel.toLowerCase());
-  const sidecarFiles = files.filter(f => f.rel.startsWith('sidecars/') || f.rel.startsWith('hooks/') || (f.ext === '.mjs' || f.ext === '.js' || f.ext === '.css'));
+  const sidecarFiles = files.filter(
+    f => f.ext !== '.html'
+      && (f.rel.startsWith('sidecars/') || f.rel.startsWith('hooks/') || f.ext === '.mjs' || f.ext === '.js' || f.ext === '.css'),
+  );
 
   let usesCdp = false;
   let injectsPageDom = false;
@@ -327,11 +345,12 @@ function analyzeInstalledPlugin(pluginDir, dirName, configJson) {
     if (f.name === 'plugin.json' || f.name === 'sidecar.json') continue;
     const text = safeReadText(f.full);
     if (!text) continue;
-    codeChunks.push({ rel: f.rel, name: f.name, text });
+    const cleanText = stripCodeComments(text);
+    codeChunks.push({ rel: f.rel, name: f.name, text, cleanText });
     if (/DevToolsActivePort|webSocketDebuggerUrl|Runtime\.evaluate|Runtime\.addBinding|Page\.getFrameTree|\/json\/list/.test(text)) {
       usesCdp = true;
     }
-    if (/document\.head\.appendChild|document\.body\.prepend|attachShadow|data-testid=["']composer["']|data-testid=["']conversation-view["']|\.agy-shell|setTitleBarOverlay|addEventListener\(\s*['"]contextmenu['"]/.test(text)) {
+    if (/data-testid=["'](?:composer|conversation-view|model-selector|sidebar-split)["']|\.agy-shell\b|\.agy-inset-shell\b|setTitleBarOverlay|workbench\.desktop\.main|app\.asar/i.test(cleanText)) {
       injectsPageDom = true;
     }
   }
@@ -343,7 +362,7 @@ function analyzeInstalledPlugin(pluginDir, dirName, configJson) {
   const findEvidence = (re, max = 3) => {
     const hits = [];
     for (const c of codeChunks) {
-      if (re.test(c.text)) {
+      if (re.test(c.cleanText)) {
         hits.push(c.rel);
         if (hits.length >= max) break;
       }
@@ -355,8 +374,10 @@ function analyzeInstalledPlugin(pluginDir, dirName, configJson) {
 
   if (uiCapable) {
     // 1. Appearance / Theme / Glass / Wallpaper
-    const themeFileHits = fileNames.filter(f => /(motion_themes|theme|wallpaper|glass|beautif|skin)\.(mjs|js|css)$/.test(f));
-    const themeCodeHits = findEvidence(/motion_themes|setTitleBarOverlay|wallpaperId|liquid.?glass|backdrop-filter[\s\S]{0,400}(\.agy-shell|--background|conversation-view)|(\.agy-shell|--background)[\s\S]{0,400}backdrop-filter|theme-dark[\s\S]{0,160}theme-light/i);
+    const themeFileHits = (usesCdp || injectsPageDom)
+      ? fileNames.filter(f => /(motion_themes|theme|wallpaper|glass|beautif|skin)\.(mjs|js|css)$/.test(f))
+      : [];
+    const themeCodeHits = findEvidence(/motion_themes|setTitleBarOverlay|wallpaperId|liquid.?glass|backdrop-filter[\s\S]{0,400}(\.agy-shell|--background|conversation-view)|(\.agy-shell|--background)[\s\S]{0,400}backdrop-filter/i);
     const themeMeta = /(beautif|wallpaper|liquid.?glass|motion.?theme|皮肤|主题美化|壁纸|液态玻璃|毛玻璃)/i.test(metaBlob);
     if (themeFileHits.length || themeCodeHits.length || themeMeta) {
       detected.push({
@@ -373,7 +394,7 @@ function analyzeInstalledPlugin(pluginDir, dirName, configJson) {
     }
 
     // 2. Chinese Localization
-    const zhCodeHits = findEvidence(/(SHOW_TEXT|TreeWalker)[\s\S]{0,600}(New Chat|Settings|Conversation|汉化|新对话)|antigravity[-_]?hans|zh[-_]?cn[-_]?dict|i18n[-_]?dict/i);
+    const zhCodeHits = findEvidence(/(SHOW_TEXT|TreeWalker)[\s\S]{0,600}(['"](?:New Chat|Settings|Conversation)['"]\s*:|(?:nodeValue|textContent)\s*=[\s\S]{0,200}(?:汉化|新对话|设置))|antigravity[-_]?hans|zh[-_]?cn[-_]?dict|i18n[-_]?dict/i);
     const zhMeta = /(antigravity[-_ ]?hans|agy[-_ ]?(zh|i18n)|汉化|中文化|chinese.*(localiz|ui|translation))/i.test(metaBlob);
     if (zhCodeHits.length || zhMeta) {
       detected.push({
@@ -406,7 +427,7 @@ function analyzeInstalledPlugin(pluginDir, dirName, configJson) {
     }
 
     // 4. Context Capsule (bottom composer pill)
-    const capFileHits = fileNames.filter(f => /(deck[-_]?injector|capsule|turn[-_]?ui)\.(mjs|js)$/.test(f));
+    const capFileHits = fileNames.filter(f => /(deck[-_]?injector|agy[-_]?capsule|context[-_]?capsule|turn[-_]?ui)\.(mjs|js)$/.test(f));
     const capCodeHits = findEvidence(/agy[-_]?capsule|deck[-_]?injector|data-testid=["']composer["'][\s\S]{0,300}(capsule|contextPct|context[-_]?window)/i);
     const capMeta = /(agy[-_]?capsule|context.?capsule|底栏胶囊)/i.test(metaBlob);
     if (capFileHits.length || capCodeHits.length || capMeta) {
@@ -436,7 +457,7 @@ function analyzeInstalledPlugin(pluginDir, dirName, configJson) {
 
     // 6. Sidebar Monitor (usage dashboard)
     const monFileHits = fileNames.filter(f => /(usage[-_]?ui|usage[-_]?dashboard|token[-_]?meter)\.(mjs|js)$/.test(f));
-    const monCodeHits = findEvidence(/usage[-_]?ui|token[-_]?meter|监控台/i);
+    const monCodeHits = findEvidence(/usage[-_]?ui|token[-_]?meter|data-testid=["'](?:sidebar-split|settings-button)["'][\s\S]{0,400}监控台|监控台[\s\S]{0,250}(?:token|cost|usage|用量)/i);
     if ((usesCdp || injectsPageDom) && (monFileHits.length || monCodeHits.length)) {
       detected.push({
         moduleId: 'sidebarMonitor',
@@ -447,7 +468,7 @@ function analyzeInstalledPlugin(pluginDir, dirName, configJson) {
     }
 
     // 7. Context Compact (/compact automation)
-    const cmpCodeHits = findEvidence(/auto[-_]?compact|\/compact[\s\S]{0,250}(dispatchEvent|contenteditable|textarea|triggerCompact)/i);
+    const cmpCodeHits = findEvidence(/(?:auto[-_]?compact[\s\S]{0,250}(?:\/compact|threshold|triggerCompact|dispatchEvent))|\/compact[\s\S]{0,250}(?:dispatchEvent|contenteditable|textarea|triggerCompact)/i);
     const cmpMeta = /(auto.?compact|自动压缩)/i.test(metaBlob);
     if (cmpCodeHits.length || cmpMeta) {
       detected.push({
@@ -631,8 +652,9 @@ function normalizeLiveDomSignals(liveDomSignals) {
   const foreignNodes = Array.isArray(liveDomSignals.foreignWidgets) ? liveDomSignals.foreignWidgets : [];
   const combinedDom = [...foreignGlobals, ...foreignNodes].map(x => String(x || ''));
 
-  const hasRevealDom = combinedDom.some(x => /reveal/i.test(x));
-  if (hasRevealDom) {
+  const revealRe = /^(?:#)?(?:__)?(?:agy|antigravity)[-_]?reveal/i;
+  const revealDom = combinedDom.filter(x => revealRe.test(x));
+  if (revealDom.length > 0) {
     out.push({
       sourceType: 'live-dom',
       sourceId: 'dom:foreign-reveal',
@@ -643,12 +665,13 @@ function normalizeLiveDomSignals(liveDomSignals) {
       cleanupTarget: 'reveal',
       severity: 'high',
       reason: `实时页面检测到已挂载其他右键定位插件运行时，与本插件「文件右键定位」同时开启会触发重复右键菜单`,
-      evidence: combinedDom.filter(x => /reveal/i.test(x)).slice(0, 3),
+      evidence: revealDom.slice(0, 3),
     });
   }
 
-  const hasCapsuleDom = combinedDom.some(x => /capsule/i.test(x));
-  if (hasCapsuleDom) {
+  const capsuleRe = /^(?:#)?(?:__)?(?:agy|antigravity)[-_]?(?:context[-_]?)?capsule/i;
+  const capsuleDom = combinedDom.filter(x => capsuleRe.test(x));
+  if (capsuleDom.length > 0) {
     out.push({
       sourceType: 'live-dom',
       sourceId: 'dom:foreign-capsule',
@@ -659,12 +682,13 @@ function normalizeLiveDomSignals(liveDomSignals) {
       cleanupTarget: 'capsule',
       severity: 'high',
       reason: `实时页面检测到其他插件已注入底栏胶囊组件，与本插件「底栏快捷胶囊」可能位置冲突`,
-      evidence: combinedDom.filter(x => /capsule/i.test(x)).slice(0, 3),
+      evidence: capsuleDom.slice(0, 3),
     });
   }
 
-  const hasEffortDom = combinedDom.some(x => /effort|model[-_]?picker/i.test(x));
-  if (hasEffortDom) {
+  const effortRe = /^(?:#)?(?:__)?(?:agy|antigravity)[-_]?(?:effort|model[-_]?picker|picker)/i;
+  const effortDom = combinedDom.filter(x => effortRe.test(x));
+  if (effortDom.length > 0) {
     out.push({
       sourceType: 'live-dom',
       sourceId: 'dom:foreign-model-picker',
@@ -675,12 +699,13 @@ function normalizeLiveDomSignals(liveDomSignals) {
       cleanupTarget: 'effort',
       severity: 'high',
       reason: `实时页面检测到其他模型/推理滑条注入节点，与本插件「Gemini 星尘模型滑条」会产生交互冲突`,
-      evidence: combinedDom.filter(x => /effort|model[-_]?picker/i.test(x)).slice(0, 3),
+      evidence: effortDom.slice(0, 3),
     });
   }
 
-  const hasHansDom = combinedDom.some(x => /hans|i18n|zh[-_]?cn/i.test(x));
-  if (hasHansDom) {
+  const hansRe = /^(?:#)?(?:__)?(?:agy|antigravity)[-_]?(?:hans|i18n|zh[-_]?cn)/i;
+  const hansDom = combinedDom.filter(x => hansRe.test(x));
+  if (hansDom.length > 0) {
     out.push({
       sourceType: 'live-dom',
       sourceId: 'dom:foreign-i18n',
@@ -691,7 +716,7 @@ function normalizeLiveDomSignals(liveDomSignals) {
       cleanupTarget: 'i18n',
       severity: 'high',
       reason: `实时页面检测到其他界面汉化运行时，与本插件「全界面自动汉化」同时启用可能反复覆写文本节点`,
-      evidence: combinedDom.filter(x => /hans|i18n|zh[-_]?cn/i.test(x)).slice(0, 3),
+      evidence: hansDom.slice(0, 3),
     });
   }
 

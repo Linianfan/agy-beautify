@@ -8,7 +8,7 @@
   </p>
   <p>
     <img src="https://img.shields.io/badge/Antigravity-2.0%2B-6366f1?style=flat-square" alt="Antigravity 2.0+" />
-    <img src="https://img.shields.io/badge/Version-2.3.2-10b981?style=flat-square" alt="Version 2.3.2" />
+    <img src="https://img.shields.io/badge/Version-2.3.3-10b981?style=flat-square" alt="Version 2.3.3" />
     <img src="https://img.shields.io/badge/Platform-Win%20%7C%20macOS%20%7C%20Linux-0ea5e9?style=flat-square" alt="Windows | macOS | Linux" />
     <img src="https://img.shields.io/badge/Dependencies-Zero-38bdf8?style=flat-square" alt="Zero Dependencies" />
     <img src="https://img.shields.io/badge/License-MIT-f59e0b?style=flat-square" alt="MIT License" />
@@ -17,7 +17,22 @@
 
 ---
 
-**AGY Beautify v2.3.2** 是一款专为 **Google Antigravity 2.0** 打造的纯原生、零侵入模块化美化与效率套件：支持 **Windows / macOS / Linux** 全平台，零第三方依赖，不修改客户端 `app.asar` 与任何程序文件，**零封号风险**；全部 **14 项功能**均可按需自由勾选 DIY，关闭即零残留，卸载一键还原。
+**AGY Beautify v2.3.3** 是一款专为 **Google Antigravity 2.0** 打造的纯原生、零侵入模块化美化与效率套件：支持 **Windows / macOS / Linux** 全平台，零第三方依赖，不修改客户端 `app.asar` 与任何程序文件，**零封号风险**；全部 **14 项功能**均可按需自由勾选 DIY，关闭即零残留，卸载一键还原。
+
+## v2.3.3 修复与精简升级（ASAR 防锁 #19 / 官方英文 UI #18 / 分层精简 & 窄分栏 #15 / 免 TUN 兜底 / Codex 6.3）
+
+- **🔒 Windows Electron `.asar` 句柄防锁修复（Fixes #19）**：
+  - 新增零依赖 `raw_fs.mjs`（封装 `original-fs` + `withNoAsar` + Sidecar/MCP/Hook 启动时 `disableElectronAsar()`），彻底解决在 Windows Electron 宿主（`ELECTRON_RUN_AS_NODE=1`）下读取外部应用 `app.asar` 时被底层 ASAR 虚拟文件系统常驻锁死句柄，导致 DeepSeek Harness 等外部程序自动更新报 `MoveFileExW / Win32 Error 5` 的问题。
+- **🌐 插件自身官方英文界面切换（Fixes #18）**：
+  - 新增 `ui_i18n.mjs` 与 `uiLanguage`（`auto / 简体中文 / English`）开关，覆盖 Sidecar 7 个面板、快捷控制台浮窗、左下角状态卡、全屏监控台、实时思维链与右键菜单；关闭宿主页汉化后国际用户无需手动修改源码即可保持纯英文，热更新不再被覆盖。
+- **✨ 侧边栏与浮窗层级精简 & 窄分栏自适应（Fixes #15）**：
+  - 按 L1 核心 / L2-L3 `<details>` 折叠抽屉重新分层精简 7 个面板，移除冗余头部副标题与模块行胶囊；底栏浮窗（DSH / 快捷控制台 / 星尘模型选择器）新增右侧分栏边界碰撞检测、`ResizeObserver` 动态避让与窄屏自适应布局。
+- **🌐 免 TUN 默认关闭作为兜底 & 快捷方式一键修复**：
+  - 鉴于 Antigravity 2.39+/2.40.0 已原生支持系统代理，免 TUN 模块现默认关闭且不再自动创建桌面免 TUN 快捷方式与首启浮条（已开启用户的旧配置保持兼容）；「设置」面板新增「仅修复默认快捷方式」与「修复并重启」入口，免 TUN 完整配置收纳至兜底抽屉。
+- **🧬 Codex Desktop App 自动接入 & GPT-6.3 Astra 同步**：
+  - 支持自动识别 Windows Store (MSIX) 与 macOS Codex Desktop App 内置 `codex.exe` 及 `~/.codex/models_cache.json` 实时模型列表，默认预设更新至 `GPT-6.3 Astra` / `GPT-6.2 Sol` / `GPT-6.2 Astra`，并优化 Codex WebSocket 回退提示不误报任务错误。
+- **🛡️ 冲突检测精准降噪 & 模型 ID 误切分修复（Fixes #14）**：
+  - 冲突扫描剥离代码注释、排除 `.html` 侧边栏文件并收紧宿主特征匹配，消除对普通皮肤插件的误报；修复自定义 API 模型列表正则转义缺陷导致含字母 `s` 的模型 ID 被误切分截断的问题；原生单测扩展至 **50 项全通过**。
 
 ## v2.3.2 兼容适配升级（全面适配 Antigravity v2.40.0 + 上下文/配额卡片防卡死修复）
 

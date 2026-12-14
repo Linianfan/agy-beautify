@@ -1,5 +1,91 @@
+import {
+  UI_EN_EXACT,
+  UI_EN_PATTERNS,
+  applyPluginDomLanguage,
+  resolveUiLanguage,
+  translatePluginUiText,
+} from './ui_i18n.mjs';
+
 export function createSidebarScript() {
-  return `const post = async (url, body = {}) => {
+  return `const UI_EN_EXACT = ${JSON.stringify(UI_EN_EXACT)};
+const UI_EN_PATTERNS = ${JSON.stringify(UI_EN_PATTERNS)};
+const resolveUiLanguageFn = ${resolveUiLanguage.toString()};
+const translatePluginUiTextFn = ${translatePluginUiText.toString()};
+const applyPluginDomLanguageFn = ${applyPluginDomLanguage.toString()};
+
+let activeUiLang = 'zh-CN';
+const uiOrigTextMap = new WeakMap();
+const uiOrigAttrMap = new WeakMap();
+const uiLastTextMap = new WeakMap();
+const uiLastAttrMap = new WeakMap();
+let uiLangApplying = false;
+let uiLangRaf = 0;
+
+function runSidecarDomLangNow() {
+  if (!document.body || uiLangApplying) return;
+  uiLangApplying = true;
+  try {
+    applyPluginDomLanguageFn(
+      document.body,
+      activeUiLang,
+      UI_EN_EXACT,
+      UI_EN_PATTERNS,
+      uiOrigTextMap,
+      uiOrigAttrMap,
+      translatePluginUiTextFn,
+      uiLastTextMap,
+      uiLastAttrMap,
+    );
+  } finally {
+    uiLangApplying = false;
+  }
+}
+
+function scheduleSidecarDomLang() {
+  if (uiLangApplying || activeUiLang !== 'en' || uiLangRaf) return;
+  uiLangRaf = requestAnimationFrame(() => {
+    uiLangRaf = 0;
+    runSidecarDomLangNow();
+  });
+}
+
+function syncSidecarUiLanguage(s) {
+  const nextLang = resolveUiLanguageFn(s);
+  document.documentElement.lang = nextLang;
+  const hdrBtn = document.getElementById('hdrLangBtn');
+  if (hdrBtn) {
+    hdrBtn.textContent = nextLang === 'en' ? '中文' : 'EN';
+    hdrBtn.title = nextLang === 'en' ? '切换插件界面为简体中文 (Switch to zh-CN)' : 'Switch plugin UI to English (切换英文)';
+  }
+  const uiPref = s?.uiLanguage || 'auto';
+  for (const b of document.querySelectorAll('#segUiLang button')) {
+    b.classList.toggle('active', b.dataset.uilang === uiPref);
+  }
+  const changed = nextLang !== activeUiLang;
+  activeUiLang = nextLang;
+  if (changed) {
+    lastWallpaperSig = '';
+    lastConflictUiSig = '';
+    lastExtSubagentSig = '';
+    lastImBridgeSig = '';
+  }
+  runSidecarDomLangNow();
+}
+
+const uiLangObserver = new MutationObserver(() => {
+  if (!uiLangApplying && activeUiLang === 'en') scheduleSidecarDomLang();
+});
+if (document.body) {
+  uiLangObserver.observe(document.body, {
+    childList: true,
+    subtree: true,
+    characterData: true,
+    attributes: true,
+    attributeFilter: ['title', 'placeholder', 'aria-label', 'data-tooltip'],
+  });
+}
+
+const post = async (url, body = {}) => {
   if (window.sidecar && typeof window.sidecar.fetch === 'function') {
     const res = await window.sidecar.fetch(url, { method: 'POST', body: JSON.stringify(body) });
     return res.json();
@@ -207,9 +293,9 @@ function renderUpdateStatus(upd) {
       hdrBtn.textContent = '↻ 重试更新';
       hdrBtn.title = '检查失败：' + (upd.error || '网络异常') + '，点击重试';
     } else {
-      hdrBtn.className = 'badge upd-btn';
+      hdrBtn.className = 'hdr-btn upd-btn';
       hdrBtn.disabled = false;
-      hdrBtn.textContent = '🔄 检查更新';
+      hdrBtn.textContent = '🔄 更新';
       hdrBtn.title = '点击从 GitHub 检查最新版本';
     }
   }
@@ -406,7 +492,7 @@ function renderConflictsAndModules(data) {
   const cf = data?.conflicts;
   const mods = Array.isArray(data?.modules) ? data.modules : [];
   const modFlags = mods.map(m => s[m.settingKey] !== false ? 1 : 0).join('');
-  const uiSig = JSON.stringify([modFlags, cf?.summary, cf?.officialStatus, (cf?.conflicts || []).map(c => [c.id, c.active, c.avoided, c.sourceEnabled, c.isOrphanResidue, c.canCleanupResidue]), (cf?.plugins || []).length]);
+  const uiSig = JSON.stringify([activeUiLang, modFlags, cf?.summary, cf?.officialStatus, (cf?.conflicts || []).map(c => [c.id, c.active, c.avoided, c.sourceEnabled, c.isOrphanResidue, c.canCleanupResidue]), (cf?.plugins || []).length]);
   if (uiSig === lastConflictUiSig) return;
   lastConflictUiSig = uiSig;
 
@@ -460,7 +546,7 @@ function renderConflictsAndModules(data) {
   if (cfList && cf) {
     const items = Array.isArray(cf.conflicts) ? cf.conflicts : [];
     if (!items.length) {
-      cfList.innerHTML = '<div class="cf-box avoided" style="text-align:center;font-size:11.5px;">✅ 已扫描全部已安装插件，当前未发现任何冲突！</div>';
+      cfList.innerHTML = '<div class="sub-txt" style="color:var(--agy-ok);">✓ 未发现功能重叠或页面注入冲突</div>';
     } else {
       cfList.innerHTML = '';
       for (const c of items) {
@@ -582,53 +668,68 @@ function renderConflictsAndModules(data) {
     if (cntEl) cntEl.textContent = enabledCount + ' / ' + mods.length + ' 已启用';
     const byMod = cf?.byModule || {};
     modBox.innerHTML = '';
+    const catOrder = [];
+    const byCat = new Map();
     for (const m of mods) {
-      const on = s[m.settingKey] !== false;
-      const hits = byMod[m.id] || [];
-      const activeHit = hits.find(h => h.sourceEnabled && on);
-      const avoidedHit = hits.find(h => h.sourceEnabled && !on);
-      const row = document.createElement('label');
-      row.className = 'mod-item' + (activeHit ? ' conflict' : '');
-      const chk = document.createElement('input');
-      chk.type = 'checkbox';
-      chk.checked = on;
-      chk.style.marginTop = '2px';
-      chk.onchange = async () => {
-        const res = await post('/api/modules/apply', { patch: { [m.settingKey]: chk.checked } });
-        if (res?.conflicts && latestData) {
-          latestData.settings = res.settings;
-          latestData.conflicts = res.conflicts;
-          renderConflictsAndModules(latestData);
-        }
-        lastWallpaperSig = '';
-        await refresh(false);
-      };
-      const main = document.createElement('div');
-      main.className = 'mod-item-main';
-      const top = document.createElement('div');
-      top.className = 'mod-item-top';
-      top.innerHTML = '<span>' + m.icon + '</span><span></span><span class="mod-cat"></span>';
-      top.children[1].textContent = m.name;
-      top.children[2].textContent = m.category;
-      const desc = document.createElement('div');
-      desc.className = 'toggle-sub';
-      desc.textContent = m.desc;
-      main.append(top, desc);
-      if (activeHit) {
-        const tg = document.createElement('div');
-        tg.style.marginTop = '3px';
-        tg.innerHTML = '<span class="cf-tag err"></span>';
-        tg.firstChild.textContent = '⚠ 与「' + activeHit.sourceName + '」冲突';
-        main.appendChild(tg);
-      } else if (avoidedHit) {
-        const tg = document.createElement('div');
-        tg.style.marginTop = '3px';
-        tg.innerHTML = '<span class="cf-tag ok"></span>';
-        tg.firstChild.textContent = '✓ 已关闭以避让「' + avoidedHit.sourceName + '」';
-        main.appendChild(tg);
+      const cat = m.category || '其他';
+      if (!byCat.has(cat)) {
+        catOrder.push(cat);
+        byCat.set(cat, []);
       }
-      row.append(chk, main);
-      modBox.appendChild(row);
+      byCat.get(cat).push(m);
+    }
+    for (const cat of catOrder) {
+      const gTitle = document.createElement('div');
+      gTitle.className = 'mod-group-title';
+      gTitle.textContent = cat;
+      modBox.appendChild(gTitle);
+      for (const m of byCat.get(cat)) {
+        const on = s[m.settingKey] !== false;
+        const hits = byMod[m.id] || [];
+        const activeHit = hits.find(h => h.sourceEnabled && on);
+        const avoidedHit = hits.find(h => h.sourceEnabled && !on);
+        const row = document.createElement('label');
+        row.className = 'mod-item' + (activeHit ? ' conflict' : '');
+        const chk = document.createElement('input');
+        chk.type = 'checkbox';
+        chk.checked = on;
+        chk.style.marginTop = '2px';
+        chk.onchange = async () => {
+          const res = await post('/api/modules/apply', { patch: { [m.settingKey]: chk.checked } });
+          if (res?.conflicts && latestData) {
+            latestData.settings = res.settings;
+            latestData.conflicts = res.conflicts;
+            renderConflictsAndModules(latestData);
+          }
+          lastWallpaperSig = '';
+          await refresh(false);
+        };
+        const main = document.createElement('div');
+        main.className = 'mod-item-main';
+        const top = document.createElement('div');
+        top.className = 'mod-item-top';
+        top.innerHTML = '<span>' + m.icon + '</span><span></span>';
+        top.children[1].textContent = m.name;
+        const desc = document.createElement('div');
+        desc.className = 'toggle-sub';
+        desc.textContent = m.desc;
+        main.append(top, desc);
+        if (activeHit) {
+          const tg = document.createElement('div');
+          tg.style.marginTop = '3px';
+          tg.innerHTML = '<span class="cf-tag err"></span>';
+          tg.firstChild.textContent = '⚠ 与「' + activeHit.sourceName + '」冲突';
+          main.appendChild(tg);
+        } else if (avoidedHit) {
+          const tg = document.createElement('div');
+          tg.style.marginTop = '3px';
+          tg.innerHTML = '<span class="cf-tag ok"></span>';
+          tg.firstChild.textContent = '✓ 已关闭以避让「' + avoidedHit.sourceName + '」';
+          main.appendChild(tg);
+        }
+        row.append(chk, main);
+        modBox.appendChild(row);
+      }
     }
   }
 }
@@ -681,9 +782,14 @@ function renderProxyStatus(px, s = {}) {
   const envSub = document.getElementById('noTunUserEnvSub');
   const wpPathInp = document.getElementById('wpPathInput');
   const btnCdpOnly = document.getElementById('btnRepairCdpOnly');
+  const btnTabCdpOnly = document.getElementById('btnTabRepairCdpOnly');
+  const noTunDrawer = document.getElementById('noTunDrawer');
   const btnRestore = document.getElementById('btnProxyRestore');
   const btnRestoreFull = document.getElementById('btnProxyRestoreFull');
   const cliDesc = document.getElementById('cliProxyDesc');
+  if (noTunDrawer && (px.enabled || px.running?.injected) && !noTunDrawer.dataset.userToggled) {
+    noTunDrawer.open = true;
+  }
   if (smRow) smRow.style.display = supportsDesk ? 'flex' : 'none';
   if (isMac) {
     if (scTitle) scTitle.textContent = '模式一：桌面「Antigravity (免 TUN).app」无终端启动器（推荐）';
@@ -694,6 +800,7 @@ function renderProxyStatus(px, s = {}) {
     if (envSub) envSub.textContent = '通过 launchctl setenv 写入大小写代理变量，让程序坞 (Dock) 与新开终端也直接免 TUN';
     if (wpPathInp) wpPathInp.placeholder = '或粘贴本地图片路径，如 ~/Pictures/bg.jpg';
     if (btnCdpOnly) btnCdpOnly.textContent = '查看终端调试启动命令';
+    if (btnTabCdpOnly) btnTabCdpOnly.textContent = '查看终端调试启动命令';
     if (btnRestore) btnRestore.textContent = '↩ 关闭免 TUN 并还原环境变量';
     if (btnRestoreFull) btnRestoreFull.style.display = 'none';
     if (cliDesc) cliDesc.innerHTML = '开启上方「模式二 (launchctl)」可同步到图形会话；在当前 Terminal / iTerm2 中可直接复制下方单次命令，或调用零污染包装脚本 <code>agy-proxy.sh</code>：';
@@ -706,6 +813,7 @@ function renderProxyStatus(px, s = {}) {
     if (envSub) envSub.textContent = '写入 ~/.config/environment.d/90-agy-beautify-proxy.conf 并同步 systemd 用户会话';
     if (wpPathInp) wpPathInp.placeholder = '或粘贴本地图片路径，如 ~/Pictures/bg.jpg';
     if (btnCdpOnly) btnCdpOnly.textContent = '仅修复应用菜单 (.desktop)';
+    if (btnTabCdpOnly) btnTabCdpOnly.textContent = '仅修复应用菜单 (.desktop)';
     if (btnRestore) btnRestore.textContent = '↩ 关闭免 TUN（保留汉化/仪表）';
     if (btnRestoreFull) btnRestoreFull.style.display = 'inline-flex';
     if (cliDesc) cliDesc.innerHTML = '开启上方「模式二 (environment.d)」将在下次会话对图形应用生效；在当前终端中可直接复制下方单次命令，或调用零污染包装脚本 <code>agy-proxy.sh</code>：';
@@ -858,6 +966,7 @@ function renderWallpapers(data) {
 function renderSettingsAndWallpapers(data) {
   latestData = data;
   const s = data.settings || {};
+  syncSidecarUiLanguage(s);
   syncPanelTheme(s.themeMode || 'auto', s.themeSkin || 'default', s);
 
   for (const el of document.querySelectorAll('input[type="checkbox"][data-setting]')) {
@@ -1095,6 +1204,7 @@ function renderExtSubagent(data) {
     ext.catalog?.totalCount, ext.catalog?.freeCount, extModelFilter, extResumeSessionId,
     mon?.main?.totalTokens, mon?.main?.directToolCount, mon?.main?.dshDispatchCount,
     mon?.dsh?.runs, mon?.dsh?.totalTokens, mon?.timeline?.length,
+    activeUiLang,
   ]);
   if (sig === lastExtSubagentSig) return;
   lastExtSubagentSig = sig;
@@ -1766,7 +1876,7 @@ function renderExtSubagent(data) {
 function renderImBridge(data) {
   const im = data?.imBridge;
   if (!im) return;
-  const sig = JSON.stringify(im);
+  const sig = JSON.stringify([activeUiLang, im]);
   if (sig === lastImBridgeSig) return;
   lastImBridgeSig = sig;
 
@@ -2022,14 +2132,26 @@ async function refresh(includeUsage = false) {
   try {
     const convId = window.sidecar?.conversationId || new URLSearchParams(location.search).get('conversationId') || '';
     const data = await post('/api/state', { conversationId: convId, includeUsage });
-    renderDashboard(data);
-    renderExtSubagent(data);
-    renderImBridge(data);
-    const sig = JSON.stringify([data.settings, (data.wallpapers || []).map(w => w.id)]);
+    const nextLang = resolveUiLanguageFn(data.settings || {});
+    const langChanged = nextLang !== activeUiLang;
+    if (langChanged) {
+      activeUiLang = nextLang;
+      lastWallpaperSig = '';
+      lastConflictUiSig = '';
+      lastExtSubagentSig = '';
+      lastImBridgeSig = '';
+    }
+    const sig = JSON.stringify([activeUiLang, data.settings, (data.wallpapers || []).map(w => w.id)]);
     if (sig !== lastWallpaperSig) {
       lastWallpaperSig = sig;
       renderSettingsAndWallpapers(data);
+    } else {
+      syncSidecarUiLanguage(data.settings || {});
     }
+    renderDashboard(data);
+    renderExtSubagent(data);
+    renderImBridge(data);
+    if (activeUiLang === 'en') runSidecarDomLangNow();
   } catch {}
 }
 
@@ -2070,6 +2192,22 @@ for (const b of document.querySelectorAll('#segPos button')) {
 for (const b of document.querySelectorAll('#segCapsule button')) {
   b.onclick = async () => {
     await post('/api/settings', { compactCapsule: b.dataset.cap });
+    lastWallpaperSig = '';
+    await refresh(false);
+  };
+}
+for (const b of document.querySelectorAll('#segUiLang button')) {
+  b.onclick = async () => {
+    await post('/api/settings', { uiLanguage: b.dataset.uilang });
+    lastWallpaperSig = '';
+    await refresh(false);
+  };
+}
+const hdrLangBtn = document.getElementById('hdrLangBtn');
+if (hdrLangBtn) {
+  hdrLangBtn.onclick = async () => {
+    const target = activeUiLang === 'en' ? 'zh-CN' : 'en';
+    await post('/api/settings', { uiLanguage: target });
     lastWallpaperSig = '';
     await refresh(false);
   };
@@ -2209,10 +2347,14 @@ async function applyProxyPatch(patch, doneText) {
   }
 }
 
+document.getElementById('noTunDrawer')?.addEventListener('toggle', ev => {
+  ev.currentTarget.dataset.userToggled = '1';
+});
+
 document.getElementById('chkNoTunEnabled')?.addEventListener('change', ev => {
   const on = ev.target.checked;
   void applyProxyPatch(
-    { noTunEnabled: on },
+    { noTunEnabled: on, ...(on ? { noTunModuleEnabled: true } : {}) },
     on ? '✓ 免 TUN 代理已开启，并在桌面生成了「Antigravity (免 TUN)」快捷方式！关闭 TUN 后双击该图标或点击「重启进入免 TUN 模式」即可使用' : '✓ 已关闭免 TUN 模式并删除桌面快捷方式、还原原有系统配置',
   );
 });
@@ -2388,31 +2530,36 @@ document.getElementById('btnCopyCliWrapper')?.addEventListener('click', async ()
   }
 });
 
-document.getElementById('btnRepairCdpRestart')?.addEventListener('click', async () => {
-  const msg = document.getElementById('cdpRepairMsg');
-  const btn = document.getElementById('btnRepairCdpRestart');
-  const plat = latestData?.proxy?.platform;
-  if (btn) btn.disabled = true;
-  if (msg) {
-    msg.textContent = plat === 'darwin'
-      ? '正在以调试端口模式重启 Antigravity...'
-      : plat === 'linux'
-        ? '正在为应用菜单 (.desktop) 补齐调试端口并准备重启...'
-        : '正在为官方快捷方式补齐调试端口并准备重启...';
-  }
-  const res = await post('/api/cdp/repair', { restart: true });
-  if (msg) msg.textContent = res?.ok ? res.message : ('修复失败：' + (res?.error || '未知错误'));
-  if (!res?.ok && btn) btn.disabled = false;
-});
+function bindCdpRepairActions(restartBtnId, onlyBtnId, msgId) {
+  document.getElementById(restartBtnId)?.addEventListener('click', async () => {
+    const msg = document.getElementById(msgId);
+    const btn = document.getElementById(restartBtnId);
+    const plat = latestData?.proxy?.platform;
+    if (btn) btn.disabled = true;
+    if (msg) {
+      msg.textContent = plat === 'darwin'
+        ? '正在以调试端口模式重启 Antigravity...'
+        : plat === 'linux'
+          ? '正在为应用菜单 (.desktop) 补齐调试端口并准备重启...'
+          : '正在为官方快捷方式补齐调试端口并准备重启...';
+    }
+    const res = await post('/api/cdp/repair', { restart: true });
+    if (msg) msg.textContent = res?.ok ? res.message : ('修复失败：' + (res?.error || '未知错误'));
+    if (!res?.ok && btn) btn.disabled = false;
+  });
 
-document.getElementById('btnRepairCdpOnly')?.addEventListener('click', async () => {
-  const msg = document.getElementById('cdpRepairMsg');
-  const res = await post('/api/cdp/repair', { restart: false });
-  if (res?.command) {
-    try { await navigator.clipboard.writeText(res.command); } catch {}
-  }
-  if (msg) msg.textContent = res?.ok ? res.message : ('修复失败：' + (res?.error || '未知错误'));
-});
+  document.getElementById(onlyBtnId)?.addEventListener('click', async () => {
+    const msg = document.getElementById(msgId);
+    const res = await post('/api/cdp/repair', { restart: false });
+    if (res?.command) {
+      try { await navigator.clipboard.writeText(res.command); } catch {}
+    }
+    if (msg) msg.textContent = res?.ok ? res.message : ('修复失败：' + (res?.error || '未知错误'));
+  });
+}
+
+bindCdpRepairActions('btnRepairCdpRestart', 'btnRepairCdpOnly', 'cdpRepairMsg');
+bindCdpRepairActions('btnTabRepairCdpRestart', 'btnTabRepairCdpOnly', 'tabCdpRepairMsg');
 
 document.getElementById('btnSafeMode')?.addEventListener('click', async () => {
   const msg = document.getElementById('offActionMsg');
@@ -2727,7 +2874,7 @@ document.getElementById('btnApiSave')?.addEventListener('click', async () => {
     if (msgEl) msgEl.textContent = '请先填写 API Base URL';
     return;
   }
-  const manualIds = (mEl?.value || '').split(/[\s,;]+/).map(s => s.trim()).filter(Boolean);
+  const manualIds = (mEl?.value || '').split(/[\\s,;，；]+/).map(s => s.trim()).filter(Boolean);
   const models = lastDiscoveredApiModels.length > 0 && manualIds.every(id => lastDiscoveredApiModels.some(m => m.id === id))
     ? lastDiscoveredApiModels
     : manualIds.map(id => ({ id, name: id }));
