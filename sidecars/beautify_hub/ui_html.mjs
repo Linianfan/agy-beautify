@@ -1154,6 +1154,7 @@ export function createSidebarHtml() {
             <button type="button" data-omode="balanced">⚖️ 均衡</button>
             <button type="button" data-omode="aggressive">🚀 极限省流</button>
             <button type="button" data-omode="manual">🖐️ 按需</button>
+            <button type="button" data-omode="smart-matrix">🧭 派单矩阵</button>
           </div>
           <div id="dshOrchModeDesc" class="sub-txt" style="margin-top:4px;"></div>
 

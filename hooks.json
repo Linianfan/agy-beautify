@@ -18,6 +18,13 @@
           }
         ]
       }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "agy-node hooks/ext_subagent_hook.mjs",
+        "timeout": 5
+      }
     ]
   }
 }

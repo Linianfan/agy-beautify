@@ -13,6 +13,7 @@ import {
   resolveBackendForProvider,
 } from '../sidecars/beautify_hub/ext_subagent.mjs';
 import { disableElectronAsar } from '../sidecars/beautify_hub/raw_fs.mjs';
+import { routeSmartMatrixTurn } from './ext_subagent_router.mjs';
 
 disableElectronAsar();
 
@@ -55,7 +56,11 @@ export function buildEnabledSystemInstruction({
       : 'AGGRESSIVE TOKEN-SAVER (write-enabled): Act strictly as Architect/Verifier. Proactively delegate almost all multi-file reading, code search, debugging, implementation (direct disk write!), and unit-test authoring/execution to `dsh_run` FIRST — even if the user never mentions subagents; keep only decomposition, live web search, and final verification direct.')
     : orchestrationMode === 'manual'
       ? 'ON-DEMAND ASSIST: Use `dsh_run` mainly when the user asks or for clearly heavy multi-file / long-synthesis workloads.'
-      : (isReadOnly
+      : orchestrationMode === 'smart-matrix'
+        ? (isReadOnly
+          ? 'SMART MATRIX (read-only): Evaluate Difficulty × Demand (Quality vs Speed) per turn before delegating. Core difficulty and high-continuity work ALWAYS stay on the main model; delegate only clear read-only peripheral surveys/audits to `dsh_run`, and NEVER expect tool denials.'
+          : 'SMART MATRIX (write-enabled): Evaluate Difficulty × Demand (Quality vs Speed) per turn before delegating. Core difficulty and high-continuity work ALWAYS stay on the main model; delegate only well-specified peripheral execution/research with clear paths & verification criteria to `dsh_run`, and NEVER expect tool denials.')
+        : (isReadOnly
         ? 'BALANCED ORCHESTRATOR (read-only): Act as Architect + Live-Web Grounder + Verifier. Even when the user prompt does NOT mention subagents, proactively dispatch `dsh_run` FIRST for substantive read-only tasks: (1) `research` multi-file codebase/module survey (>=3 files) or long comparative synthesis; (2) `debugger` cross-file root-cause diagnosis, concurrency/edge-case hunt, or architecture/security review; (3) `tester` read-only code audit & test design on existing code. Because permission is `read-only`, do NOT ask `dsh_run` to dump whole new code files as text (author new files directly yourself). Keep trivial 1-3 line edits and quick single-file lookups direct.'
         : 'BALANCED ORCHESTRATOR (write-enabled): Act as Architect + Live-Web Grounder + Verifier. Even when the user prompt does NOT mention subagents, proactively dispatch `dsh_run` FIRST for substantive tasks across all 4 workflows: (1) `research` multi-file codebase/module survey (>=3 files) or long comparative synthesis; (2) `coder` new module/CLI/feature implementation or multi-function refactor (>=40 lines — instruct dsh to write files directly on disk!); (3) `debugger` cross-file root-cause diagnosis, concurrency/edge-case hunt, or architecture/security review; (4) `tester` unit-test suite authoring on disk + deep code audit. Keep trivial 1-3 line edits and quick single-file lookups direct.');
 
@@ -123,7 +128,7 @@ function resolveHookTargetTool(toolCall) {
   return { toolName: rawName, isDsh: false };
 }
 
-export function processExtSubagentHook(payload, { statePath = getExtSubagentStatePath(), dshHome = undefined } = {}) {
+export function processExtSubagentHook(payload, { statePath = getExtSubagentStatePath(), dshHome = undefined, dedupPath = undefined } = {}) {
   const input = payload && typeof payload === 'object' ? payload : {};
   const event = String(input.hookEventName || '');
   const convId = String(input.conversationId || '').trim();
@@ -133,6 +138,13 @@ export function processExtSubagentHook(payload, { statePath = getExtSubagentStat
     ? claimDraftOverrideForConversation(convId, statePath)
     : readExtSubagentState(statePath);
   const effective = isExtSubagentEffective(state, convId);
+
+  if (event === 'Stop') {
+    if (state.orchestrationMode === 'smart-matrix') {
+      routeSmartMatrixTurn(input, state, { dedupPath });
+    }
+    return {};
+  }
 
   if (event === 'PreToolUse') {
     const resolved = resolveHookTargetTool(input.toolCall);
@@ -231,6 +243,13 @@ export function processExtSubagentHook(payload, { statePath = getExtSubagentStat
           };
         }, statePath);
       } catch {}
+    }
+
+    if (effective && state.orchestrationMode === 'smart-matrix' && event === 'PreInvocation') {
+      const matrixRes = routeSmartMatrixTurn(input, state, { dedupPath });
+      if (matrixRes?.systemMessage) {
+        injectText = injectText ? `${injectText}\n\n${matrixRes.systemMessage}` : matrixRes.systemMessage;
+      }
     }
 
     if (injectText) {

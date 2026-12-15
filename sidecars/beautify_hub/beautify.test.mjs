@@ -30,6 +30,7 @@ import {
   makeStickySessionKey,
   MCP_SAFE_SYNC_WAIT_MS,
   mutateExtSubagentState,
+  ORCHESTRATION_MODES,
   parseDesktopModelCatalog,
   parseDshJsonLine,
   pickDefaultModelTarget,
@@ -38,6 +39,7 @@ import {
   redactSecrets,
   resolveEffectiveModelTarget,
   sanitizeDshModel,
+  sanitizeOrchestrationMode,
   setConversationOverride,
   setDraftOverride,
   updateExtSubagentState,
@@ -4929,6 +4931,67 @@ test('Issue #19 regression: .asar probes use original-fs/noAsar without locking 
       const src = readFileSync(new URL(rel, import.meta.url), 'utf8');
       assert.match(src, /disableElectronAsar\(\)/, `${rel} must call disableElectronAsar()`);
     }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('smart-matrix orchestration mode integrates into settings, sidebar UI, i18n, and ext_subagent_hook lifecycle', () => {
+  assert.ok(ORCHESTRATION_MODES.some(m => m.id === 'smart-matrix'));
+  assert.equal(sanitizeOrchestrationMode('smart-matrix'), 'smart-matrix');
+  assert.equal(sanitizeSettings({ extSubagentOrchestrationMode: 'smart-matrix' }).extSubagentOrchestrationMode, 'smart-matrix');
+  assert.ok(createSidebarHtml().includes('data-omode="smart-matrix"'));
+  assert.equal(translatePluginUiText('🧭 派单矩阵', 'en'), '🧭 Smart Matrix');
+
+  const root = mkdtempSync(join(tmpdir(), 'agy-smart-matrix-int-'));
+  try {
+    const statePath = join(root, 'ext-subagent-state.json');
+    const dedupPath = join(root, 'smart-matrix-dedup.json');
+    const dshHome = join(root, 'dsh-home');
+    updateExtSubagentState({
+      moduleEnabled: true,
+      globalEnabled: true,
+      orchestrationMode: 'smart-matrix',
+      permissionMode: 'workspace-write',
+    }, statePath);
+
+    // 1. First turn with speed prompt emits base SMART MATRIX + [dsh-route] matrix prompt
+    const r1 = processExtSubagentHook(
+      { hookEventName: 'PreInvocation', conversationId: 'conv-sm-1', lastUserInput: '快速批量改这两个文件' },
+      { statePath, dshHome, dedupPath },
+    );
+    const m1 = r1.injectSteps[0].systemMessage.systemMessage;
+    assert.match(m1, /SMART MATRIX \(write-enabled\)/);
+    assert.match(m1, /\[dsh-route\]/);
+    assert.match(m1, /【派单】/);
+
+    // 2. Second turn with continuity prompt (same sig) injects 0 extra lines (never forces delegation)
+    const r2 = processExtSubagentHook(
+      { hookEventName: 'PreInvocation', conversationId: 'conv-sm-1', lastUserInput: '这个要高质量，不要断' },
+      { statePath, dshHome, dedupPath },
+    );
+    assert.deepEqual(r2, {});
+
+    // 3. Third turn with neutral prompt injects [dsh-route] checkable matrix even though base sig already matched
+    const r3 = processExtSubagentHook(
+      { hookEventName: 'PreInvocation', conversationId: 'conv-sm-1', lastUserInput: '帮我看下这段逻辑' },
+      { statePath, dshHome, dedupPath },
+    );
+    const m3 = r3.injectSteps[0].systemMessage.systemMessage;
+    assert.match(m3, /本轮必须做难度×需求判定/);
+    assert.match(m3, /四项全勾才算/);
+
+    // 4. PreToolUse never blocks non-dsh tools; Stop cleans up dedup state
+    assert.deepEqual(
+      processExtSubagentHook({ hookEventName: 'PreToolUse', conversationId: 'conv-sm-1', toolCall: { name: 'run_command' } }, { statePath, dshHome, dedupPath }),
+      { decision: 'allow' },
+    );
+    assert.deepEqual(
+      processExtSubagentHook({ hookEventName: 'Stop', conversationId: 'conv-sm-1', continuationActive: false }, { statePath, dshHome, dedupPath }),
+      {},
+    );
+    const dedupAfter = JSON.parse(readFileSync(dedupPath, 'utf8'));
+    assert.equal(dedupAfter['conv-sm-1'], undefined);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

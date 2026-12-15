@@ -90,6 +90,12 @@ export const ORCHESTRATION_MODES = [
     shortName: '按需辅助',
     desc: '仅当你明确要求或遇到高消耗大任务时才调用外部子代理，日常保持主模型直出',
   },
+  {
+    id: 'smart-matrix',
+    name: '🧭 智能派单矩阵',
+    shortName: '派单矩阵',
+    desc: '按「难度 × 需求（质量/速度）」矩阵逐轮判定：核心难点与高连续性任务由主模型亲自把关，明确的外围任务才外派，且永不拦截工具调用',
+  },
 ];
 
 export const STICKY_SESSION_TTL_MS = 15 * 60_000;
@@ -223,7 +229,7 @@ export function sanitizeRoutingPolicy(raw, fallback = 'orchestrator-free') {
 
 export function sanitizeOrchestrationMode(raw, fallback = 'balanced') {
   const s = String(raw || '').trim();
-  if (['balanced', 'aggressive', 'manual'].includes(s)) return s;
+  if (['balanced', 'aggressive', 'manual', 'smart-matrix'].includes(s)) return s;
   return fallback;
 }
 

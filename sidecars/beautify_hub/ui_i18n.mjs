@@ -796,6 +796,8 @@ export const UI_EN_EXACT = {
   '⚖️ 均衡': '⚖️ Balanced',
   '🚀 极限省流': '🚀 Max Token Saving',
   '🖐️ 按需': '🖐️ On Demand',
+  '🧭 派单矩阵': '🧭 Smart Matrix',
+  '🧭 智能派单矩阵': '🧭 Smart Matrix',
   '最大并发子代理数': 'Max Concurrent Subagents',
   '防风控错峰间隔': 'Rate-Limit Stagger Delay',
   '单次任务超时上限': 'Per-Task Timeout',
