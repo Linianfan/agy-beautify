@@ -744,6 +744,28 @@ const nativeAsarModelsCache = new Map();
  * from `<installDir>/resources/app.asar` (`@deepseek-ai/dsh-llm-deepseek/lib/index.js`).
  * Pure Node.js, zero third-party deps, safe fallback to `DSH_MODEL_PRESETS`.
  */
+function parseDefaultModelsFromText(text) {
+  const blockMatch = /const\s+DEFAULT_MODELS\s*=\s*\[([\s\S]*?)\];/.exec(String(text || ''));
+  if (!blockMatch) return [];
+  const parsed = [];
+  const itemRe = /\{([\s\S]*?)\}/g;
+  let m;
+  while ((m = itemRe.exec(blockMatch[1]))) {
+    const body = m[1];
+    const idM = /\bid\s*:\s*["']([^"']+)["']/.exec(body);
+    if (!idM) continue;
+    const id = sanitizeDshIdentifier(idM[1], '');
+    if (!id || parsed.some(x => x.id === id)) continue;
+    const nameM = /\bname\s*:\s*["']([^"']+)["']/.exec(body);
+    parsed.push({
+      id,
+      name: (nameM?.[1] || id).trim(),
+      nativeOfficial: true,
+    });
+  }
+  return parsed;
+}
+
 export function readNativeDshOfficialModels(appAsarPath = '') {
   const fp = String(appAsarPath || '').trim();
   if (!fp) return [];
@@ -752,6 +774,17 @@ export function readNativeDshOfficialModels(appAsarPath = '') {
     let fd = -1;
     try {
       const st = rawFs.statSync(fp);
+      if (st.isDirectory()) {
+        const idxPath = join(fp, 'dsh', 'node_modules', '@deepseek-ai', 'dsh-llm-deepseek', 'lib', 'index.js');
+        if (!rawFs.existsSync(idxPath)) return [];
+        const idxSt = rawFs.statSync(idxPath);
+        const cacheKey = `${idxPath}:${idxSt.size}:${Math.trunc(idxSt.mtimeMs)}`;
+        if (nativeAsarModelsCache.has(cacheKey)) return nativeAsarModelsCache.get(cacheKey);
+        const parsed = parseDefaultModelsFromText(rawFs.readFileSync(idxPath, 'utf8').slice(0, 12_000));
+        nativeAsarModelsCache.set(cacheKey, parsed);
+        return parsed;
+      }
+
       const cacheKey = `${fp}:${st.size}:${Math.trunc(st.mtimeMs)}`;
       if (nativeAsarModelsCache.has(cacheKey)) return nativeAsarModelsCache.get(cacheKey);
 
@@ -772,25 +805,7 @@ export function readNativeDshOfficialModels(appAsarPath = '') {
       const readLen = Math.min(Number(node.size), 12_000);
       const slice = Buffer.alloc(readLen);
       rawFs.readSync(fd, slice, 0, readLen, baseOffset + Number(node.offset));
-      const text = slice.toString('utf8');
-      const blockMatch = /const\s+DEFAULT_MODELS\s*=\s*\[([\s\S]*?)\];/.exec(text);
-      if (!blockMatch) return [];
-      const parsed = [];
-      const itemRe = /\{([\s\S]*?)\}/g;
-      let m;
-      while ((m = itemRe.exec(blockMatch[1]))) {
-        const body = m[1];
-        const idM = /\bid\s*:\s*["']([^"']+)["']/.exec(body);
-        if (!idM) continue;
-        const id = sanitizeDshIdentifier(idM[1], '');
-        if (!id || parsed.some(x => x.id === id)) continue;
-        const nameM = /\bname\s*:\s*["']([^"']+)["']/.exec(body);
-        parsed.push({
-          id,
-          name: (nameM?.[1] || id).trim(),
-          nativeOfficial: true,
-        });
-      }
+      const parsed = parseDefaultModelsFromText(slice.toString('utf8'));
       nativeAsarModelsCache.set(cacheKey, parsed);
       return parsed;
     } catch {
@@ -1287,9 +1302,20 @@ export function resolveDesktopBundleFromPath(candidatePath) {
     const dshCmdPath = isWin
       ? join(resourcesDir, 'runtime', 'cli', 'bin', 'dsh.cmd')
       : join(resourcesDir, 'runtime', 'cli', 'bin', 'dsh');
+    const cliRel = ['dsh', 'node_modules', '@deepseek-ai', 'dsh-desktop-host', 'lib', 'cli.js'];
     const appAsarPath = join(resourcesDir, 'app.asar');
-    const cliJsPath = join(appAsarPath, 'dsh', 'node_modules', '@deepseek-ai', 'dsh-desktop-host', 'lib', 'cli.js');
-    if (exePath && existsSync(exePath) && withNoAsar(() => rawFs.existsSync(appAsarPath)) && existsSync(dshCmdPath)) {
+    const appUnpackedPath = join(resourcesDir, 'app.asar.unpacked');
+    const appDirPath = join(resourcesDir, 'app');
+    let resolvedAppRoot = '';
+    if (withNoAsar(() => rawFs.existsSync(appAsarPath))) {
+      resolvedAppRoot = appAsarPath;
+    } else if (existsSync(join(appUnpackedPath, ...cliRel))) {
+      resolvedAppRoot = appUnpackedPath;
+    } else if (existsSync(join(appDirPath, ...cliRel))) {
+      resolvedAppRoot = appDirPath;
+    }
+    const cliJsPath = resolvedAppRoot ? join(resolvedAppRoot, ...cliRel) : '';
+    if (exePath && existsSync(exePath) && resolvedAppRoot && cliJsPath && existsSync(dshCmdPath)) {
       let version = '';
       try {
         const verFile = join(cur, 'version');
@@ -1299,7 +1325,7 @@ export function resolveDesktopBundleFromPath(candidatePath) {
         mode: 'electron-direct',
         installDir: cur,
         exePath,
-        appAsarPath,
+        appAsarPath: resolvedAppRoot,
         cliJsPath,
         dshCmdPath,
         displayPath: dshCmdPath,
