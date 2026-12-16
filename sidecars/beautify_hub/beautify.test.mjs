@@ -4933,3 +4933,120 @@ test('Issue #19 regression: .asar probes use original-fs/noAsar without locking 
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('Antigravity executable resolution, launcher stale-exe refresh & Linux desktop override recovery', () => {
+  const root = mkdtempSync(join(tmpdir(), 'agy-exe-desktop-fix-'));
+  try {
+    // 1. resolveAntigravityExecutable: language_server from /proc/<ppid>/exe must be ignored
+    const langServer = '/usr/share/antigravity/resources/bin/language_server';
+    const ignored = resolveAntigravityExecutable('/usr/bin/node', {
+      platform: 'linux',
+      env: { PATH: '' },
+      home: join(root, 'home'),
+      existsImpl: p => p === langServer,
+      ppid: 4242,
+      readlinkImpl: p => (p === '/proc/4242/exe' ? langServer : ''),
+    });
+    assert.equal(ignored, '', 'language_server parent exe must not match antigravity');
+    const validParent = join(root, 'opt', 'antigravity', 'antigravity');
+    const accepted = resolveAntigravityExecutable('/usr/bin/node', {
+      platform: 'linux',
+      env: { PATH: '' },
+      home: join(root, 'home'),
+      existsImpl: p => p === validParent,
+      ppid: 4242,
+      readlinkImpl: p => (p === '/proc/4242/exe' ? validParent : ''),
+    });
+    assert.equal(accepted, validParent, 'antigravity parent exe should still match');
+
+    // 2. writeLauncherFiles: stale/deleted prevCfg.antigravityExe is refreshed or dropped
+    const cfgDir = join(root, 'cfg-launcher');
+    const oldExe = join(root, 'old', 'Antigravity.exe');
+    const newExe = join(root, 'new', 'Antigravity.exe');
+    const missingExe = join(root, 'gone', 'Antigravity.exe');
+    mkdirSync(join(root, 'old'), { recursive: true });
+    mkdirSync(join(root, 'new'), { recursive: true });
+    writeFileSync(oldExe, 'old');
+    writeFileSync(newExe, 'new');
+    const settings = { noTunEnabled: false, noTunSource: 'auto', noTunProxyUrl: '', noTunNoProxy: DEFAULT_NO_PROXY };
+    writeLauncherFiles({ configDir: cfgDir, settings, antigravityExe: oldExe });
+    const refreshed = writeLauncherFiles({ configDir: cfgDir, settings, resolveExeImpl: () => newExe });
+    assert.equal(refreshed.config.antigravityExe, newExe, 'stale prevCfg.antigravityExe must not pin old install');
+    rmSync(oldExe);
+    writeLauncherFiles({ configDir: cfgDir, settings, antigravityExe: oldExe });
+    const dropped = writeLauncherFiles({ configDir: cfgDir, settings, resolveExeImpl: () => '' });
+    assert.equal(dropped.config.antigravityExe, '', 'nonexistent prevCfg fallback must be dropped');
+    rmSync(oldExe, { force: true });
+    writeLauncherFiles({ configDir: cfgDir, settings, antigravityExe: missingExe });
+    const droppedMissing = writeLauncherFiles({ configDir: cfgDir, settings, resolveExeImpl: () => '' });
+    assert.equal(droppedMissing.config.antigravityExe, '');
+
+    // 3a. repairLinuxCdpDesktopEntry: broken user override missing Exec target falls back to system .desktop
+    const sysApps = join(root, 'sys-apps');
+    const sysBinDir = join(root, 'sys-bin');
+    mkdirSync(sysApps, { recursive: true });
+    mkdirSync(sysBinDir, { recursive: true });
+    const sysExe = join(sysBinDir, 'antigravity');
+    const userExe = join(root, 'user-bin', 'antigravity');
+    const missingUserExe = join(root, 'missing-bin', 'antigravity');
+    writeFileSync(sysExe, 'sys');
+    const sysDesktopPath = join(sysApps, 'antigravity.desktop');
+    writeFileSync(sysDesktopPath, `[Desktop Entry]\nType=Application\nName=Antigravity\nExec=${sysExe} %U\n`, 'utf8');
+    const userAppsFallback = join(root, 'user-apps-fallback');
+    mkdirSync(userAppsFallback, { recursive: true });
+    const brokenUserContent = `[Desktop Entry]\nType=Application\nName=Antigravity\nExec="${missingUserExe}" %U\n`;
+    const userDesktopFallback = join(userAppsFallback, 'antigravity.desktop');
+    writeFileSync(userDesktopFallback, brokenUserContent, 'utf8');
+    const cfgFallback = join(root, 'cfg-fallback');
+    const fallbackRes = repairLinuxCdpDesktopEntry({
+      configDir: cfgFallback,
+      appsDir: userAppsFallback,
+      sysAppsDirs: [sysApps],
+    });
+    assert.equal(fallbackRes.ok, true);
+    assert.equal(fallbackRes.overrideMismatch, undefined);
+    const fallbackTxt = readFileSync(userDesktopFallback, 'utf8');
+    assert.ok(fallbackTxt.includes(`Exec=${sysExe} --remote-debugging-port=0`), 'should recover from system desktop');
+    assert.equal(fallbackTxt.includes(missingUserExe), false);
+    const backup = JSON.parse(readFileSync(join(cfgFallback, 'proxy-launcher', 'linux_desktop_backup.json'), 'utf8'));
+    assert.equal(backup.existedOriginally, true);
+    assert.equal(backup.originalContent, brokenUserContent, 'backup must keep original user .desktop content');
+    assert.equal(backup.userDesktopFile, userDesktopFallback);
+
+    // 3b. overrideMismatch when existing user/system Exec resolve to different binaries
+    const userApps = join(root, 'user-apps-mismatch');
+    mkdirSync(userApps, { recursive: true });
+    mkdirSync(join(root, 'user-bin'), { recursive: true });
+    writeFileSync(userExe, 'user');
+    const userDesktop = join(userApps, 'antigravity.desktop');
+    writeFileSync(userDesktop, `[Desktop Entry]\nType=Application\nName=Antigravity\nExec="${userExe}" %U\n`, 'utf8');
+    const cfgMismatch = join(root, 'cfg-mismatch');
+    const mismatchRes = repairLinuxCdpDesktopEntry({
+      configDir: cfgMismatch,
+      appsDir: userApps,
+      sysAppsDirs: [sysApps],
+      existsImpl: existsSync,
+      realpathImpl: p => (p === userExe ? '/real/user/antigravity' : '/real/sys/antigravity'),
+    });
+    assert.equal(mismatchRes.ok, true);
+    assert.deepEqual(mismatchRes.overrideMismatch, {
+      userDesktopFile: userDesktop,
+      userExec: userExe,
+      systemDesktopFile: sysDesktopPath,
+      systemExec: sysExe,
+    });
+    // Same resolved path via realpathImpl -> no overrideMismatch
+    const cfgSame = join(root, 'cfg-same');
+    const sameRes = repairLinuxCdpDesktopEntry({
+      configDir: cfgSame,
+      appsDir: userApps,
+      sysAppsDirs: [sysApps],
+      existsImpl: existsSync,
+      realpathImpl: () => '/real/common/antigravity',
+    });
+    assert.equal(sameRes.ok, true);
+    assert.equal(sameRes.overrideMismatch, undefined);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
