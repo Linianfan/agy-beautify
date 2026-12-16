@@ -36,6 +36,7 @@ import {
   readExtSubagentState,
   readNativeDshOfficialModels,
   redactSecrets,
+  resolveDesktopBundleFromPath,
   resolveEffectiveModelTarget,
   sanitizeDshModel,
   setConversationOverride,
@@ -4933,6 +4934,69 @@ test('Issue #19 regression: .asar probes use original-fs/noAsar without locking 
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('DSH bundle detection & model parsing support unpacked resources/app and app.asar.unpacked layouts', () => {
+  const root = mkdtempSync(join(tmpdir(), 'agy-dsh-unpacked-'));
+  try {
+    const installDir = join(root, 'DeepSeek Harness');
+    const resourcesDir = join(installDir, 'resources');
+    const exeFile = process.platform === 'win32'
+      ? join(installDir, 'DeepSeek Harness.exe')
+      : (process.platform === 'darwin'
+        ? join(installDir, 'Contents', 'MacOS', 'DeepSeek Harness')
+        : join(installDir, 'deepseek-harness'));
+    const realResourcesDir = process.platform === 'darwin'
+      ? join(installDir, 'Contents', 'Resources')
+      : resourcesDir;
+    const dshBin = process.platform === 'win32'
+      ? join(realResourcesDir, 'runtime', 'cli', 'bin', 'dsh.cmd')
+      : join(realResourcesDir, 'runtime', 'cli', 'bin', 'dsh');
+    mkdirSync(join(exeFile, '..'), { recursive: true });
+    mkdirSync(join(dshBin, '..'), { recursive: true });
+    writeFileSync(exeFile, 'stub');
+    writeFileSync(dshBin, 'stub');
+
+    const appDir = join(realResourcesDir, 'app');
+    const cliJs = join(appDir, 'dsh', 'node_modules', '@deepseek-ai', 'dsh-desktop-host', 'lib', 'cli.js');
+    const llmIndex = join(appDir, 'dsh', 'node_modules', '@deepseek-ai', 'dsh-llm-deepseek', 'lib', 'index.js');
+    mkdirSync(join(cliJs, '..'), { recursive: true });
+    mkdirSync(join(llmIndex, '..'), { recursive: true });
+    writeFileSync(cliJs, '// stub cli');
+    writeFileSync(llmIndex, "const DEFAULT_MODELS = [{ id: 'deepseek-flash', name: 'DeepSeek-V4.1-Flash' }];\n");
+
+    const detApp = resolveDesktopBundleFromPath(dshBin);
+    assert.ok(detApp);
+    assert.equal(detApp.mode, 'electron-direct');
+    assert.equal(detApp.appAsarPath, appDir);
+    assert.equal(detApp.cliJsPath, cliJs);
+
+    const spec = buildDshSpawnSpec({ detected: { ...detApp, installed: true }, permissionMode: 'read-only' });
+    assert.equal(spec.env.ELECTRON_RUN_AS_NODE, '1');
+    assert.equal(spec.args[0], '--expose-internals');
+    assert.equal(spec.args[1], cliJs);
+
+    const nativeModels = readNativeDshOfficialModels(detApp.appAsarPath);
+    assert.equal(nativeModels.length, 1);
+    assert.equal(nativeModels[0].id, 'deepseek-flash');
+
+    // Also verify resources/app.asar.unpacked fallback takes precedence over resources/app when both exist
+    const unpackedDir = join(realResourcesDir, 'app.asar.unpacked');
+    const unpackedCli = join(unpackedDir, 'dsh', 'node_modules', '@deepseek-ai', 'dsh-desktop-host', 'lib', 'cli.js');
+    mkdirSync(join(unpackedCli, '..'), { recursive: true });
+    writeFileSync(unpackedCli, '// stub unpacked cli');
+    const detUnpacked = resolveDesktopBundleFromPath(installDir);
+    assert.ok(detUnpacked);
+    assert.equal(detUnpacked.appAsarPath, unpackedDir);
+    assert.equal(detUnpacked.cliJsPath, unpackedCli);
+
+  } finally {
+    
+    rmSync(root, { recursive: true, force: true });
+    
+  }
+  
+});
+
 
 test('Antigravity executable resolution, launcher stale-exe refresh & Linux desktop override recovery', () => {
   const root = mkdtempSync(join(tmpdir(), 'agy-exe-desktop-fix-'));
