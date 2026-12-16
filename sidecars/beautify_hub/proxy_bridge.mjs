@@ -1,5 +1,5 @@
 import { execFile, spawn, spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { connect as netConnect } from 'node:net';
 import { homedir, networkInterfaces } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -301,12 +301,16 @@ export function detectRunningProcessProxy(env = process.env) {
   };
 }
 
-export function resolveAntigravityExecutable(execPath = process.execPath, { platform = process.platform, env = process.env, home = homedir(), existsImpl = existsSync } = {}) {
+export function isAntigravityExeName(filePath) {
+  return /^antigravity(?:[-_.].*)?(?:\.exe|\.appimage)?$/i.test(basename(String(filePath || '')));
+}
+
+export function resolveAntigravityExecutable(execPath = process.execPath, { platform = process.platform, env = process.env, home = homedir(), existsImpl = existsSync, ppid = process.ppid, readlinkImpl = readlinkSync } = {}) {
   if (platform === 'linux') {
     const appImage = String(env?.APPIMAGE || '').trim();
     if (appImage && existsImpl(appImage)) return appImage;
   }
-  if (execPath && /^antigravity(?:[-_.].*)?(?:\.exe|\.appimage)?$/i.test(basename(execPath)) && existsImpl(execPath)) {
+  if (execPath && isAntigravityExeName(execPath) && existsImpl(execPath)) {
     return execPath;
   }
   if (platform === 'win32') {
@@ -330,10 +334,10 @@ export function resolveAntigravityExecutable(execPath = process.execPath, { plat
   }
   if (platform === 'linux') {
     // Walk parent process exe via /proc when sidecar was launched via external node binary
-    if (typeof process.ppid === 'number' && process.ppid > 1) {
+    if (typeof ppid === 'number' && ppid > 1) {
       try {
-        const parentExe = readlinkSync(`/proc/${process.ppid}/exe`);
-        if (parentExe && /antigravity/i.test(parentExe) && existsImpl(parentExe)) {
+        const parentExe = readlinkImpl(`/proc/${ppid}/exe`);
+        if (parentExe && isAntigravityExeName(parentExe) && existsImpl(parentExe)) {
           return parentExe;
         }
       } catch {}
@@ -983,14 +987,14 @@ nohup "$CFG_EXE" "\${LAUNCH_ARGS[@]}" </dev/null >/dev/null 2>&1 &
 `);
 }
 
-export function writeLauncherFiles({ configDir, settings, antigravityExe, extraArgs = [] }) {
+export function writeLauncherFiles({ configDir, settings, antigravityExe, extraArgs = [], resolveExeImpl = resolveAntigravityExecutable, existsImpl = existsSync }) {
   const launcherDir = getProxyLauncherDir(configDir);
   mkdirSync(launcherDir, { recursive: true });
   const cfgPath = join(launcherDir, 'launcher_config.json');
   const prevCfg = (() => {
     try { return JSON.parse(readFileSync(cfgPath, 'utf8')); } catch { return {}; }
   })();
-  const resolvedExe = antigravityExe || prevCfg.antigravityExe || resolveAntigravityExecutable();
+  const resolvedExe = antigravityExe || resolveExeImpl() || (prevCfg.antigravityExe && existsImpl(prevCfg.antigravityExe) ? prevCfg.antigravityExe : '');
   const baseArgs = extraArgs.length
     ? extraArgs
     : (Array.isArray(prevCfg.extraArgs) && prevCfg.extraArgs.length ? prevCfg.extraArgs : []);
@@ -1728,11 +1732,29 @@ export function patchDesktopExecWithCdp(desktopContent) {
  * carrying --remote-debugging-port=0 --remote-debugging-address=127.0.0.1 (without root and without No-TUN),
  * backing up original state for 100% clean restore/uninstall.
  */
+export function extractDesktopExecBinary(desktopContent) {
+  for (const line of String(desktopContent || '').split(/\r?\n/)) {
+    const m = /^\s*Exec=(.+)$/.exec(line);
+    if (!m) continue;
+    const raw = m[1].trim();
+    if (!raw) continue;
+    const quote = raw[0];
+    if (quote === '"' || quote === "'") {
+      const end = raw.indexOf(quote, 1);
+      return end > 1 ? raw.slice(1, end) : raw.slice(1);
+    }
+    return raw.split(/\s+/)[0] || '';
+  }
+  return '';
+}
+
 export function repairLinuxCdpDesktopEntry({
   configDir,
   antigravityExe = '',
   appsDir = '',
   sysAppsDirs = null,
+  existsImpl = existsSync,
+  realpathImpl = realpathSync,
 }) {
   const launcherDir = getProxyLauncherDir(configDir);
   mkdirSync(launcherDir, { recursive: true });
@@ -1750,31 +1772,51 @@ export function repairLinuxCdpDesktopEntry({
       ];
 
   let matchedName = 'antigravity.desktop';
-  let sourceContent = '';
-  let existedOriginally = false;
+  let userSource = '';
   for (const fname of desktopNames) {
     const userCand = join(userAppsDir, fname);
-    if (existsSync(userCand)) {
+    if (existsImpl(userCand)) {
       matchedName = fname;
-      sourceContent = readFileSync(userCand, 'utf8');
-      existedOriginally = true;
+      userSource = readFileSync(userCand, 'utf8');
       break;
     }
   }
-  if (!sourceContent) {
-    for (const dir of systemDirs) {
-      for (const fname of desktopNames) {
-        const cand = join(dir, fname);
-        if (existsSync(cand)) {
-          matchedName = fname;
-          sourceContent = readFileSync(cand, 'utf8');
-          break;
-        }
+  let sysSource = '';
+  let sysDesktopPath = '';
+  let sysMatchedName = '';
+  for (const dir of systemDirs) {
+    for (const fname of desktopNames) {
+      const cand = join(dir, fname);
+      if (existsImpl(cand)) {
+        sysSource = readFileSync(cand, 'utf8');
+        sysDesktopPath = cand;
+        sysMatchedName = fname;
+        break;
       }
-      if (sourceContent) break;
+    }
+    if (sysSource) break;
+  }
+  if (!userSource && sysSource) matchedName = sysMatchedName;
+  const userDesktopFile = join(userAppsDir, matchedName);
+  const existedOriginally = Boolean(userSource);
+  let sourceContent = userSource || sysSource;
+  let overrideMismatch = null;
+
+  if (userSource) {
+    const userExec = extractDesktopExecBinary(userSource);
+    if (userExec.startsWith('/') && !existsImpl(userExec) && sysSource) {
+      sourceContent = sysSource;
+    } else if (sysSource) {
+      const sysExec = extractDesktopExecBinary(sysSource);
+      const resolveExec = (p) => {
+        if (!existsImpl(p)) return p;
+        try { return realpathImpl(p); } catch { return p; }
+      };
+      if (userExec && sysExec && resolveExec(userExec) !== resolveExec(sysExec)) {
+        overrideMismatch = { userDesktopFile, userExec, systemDesktopFile: sysDesktopPath, systemExec: sysExec };
+      }
     }
   }
-  const userDesktopFile = join(userAppsDir, matchedName);
 
   if (!sourceContent) {
     const exe = antigravityExe || resolveAntigravityExecutable();
@@ -1795,10 +1837,10 @@ StartupWMClass=antigravity
 `);
   }
 
-  if (!existsSync(backupPath)) {
+  if (!existsImpl(backupPath)) {
     writeFileSync(
       backupPath,
-      JSON.stringify({ userDesktopFile, existedOriginally, originalContent: existedOriginally ? sourceContent : null }, null, 2) + '\n',
+      JSON.stringify({ userDesktopFile, existedOriginally, originalContent: existedOriginally ? userSource : null }, null, 2) + '\n',
       'utf8',
     );
   }
@@ -1808,7 +1850,7 @@ StartupWMClass=antigravity
   writeFileSync(userDesktopFile, patchedContent, { encoding: 'utf8', mode: 0o755 });
   safeChmodExec(userDesktopFile);
   refreshLinuxDesktopDatabase(userAppsDir);
-  return { ok: true, patched: [userDesktopFile] };
+  return { ok: true, patched: [userDesktopFile], ...(overrideMismatch ? { overrideMismatch } : {}) };
 }
 
 export function restoreLinuxCdpDesktopEntry({ configDir }) {
@@ -2508,6 +2550,9 @@ Start-Process -FilePath $psExe -WindowStyle Hidden -ArgumentList @('-NoProfile',
     } else if (process.platform === 'linux') {
       patchRes = repairLinuxCdpDesktopEntry({ configDir, antigravityExe });
     }
+    const mismatchNote = patchRes?.overrideMismatch
+      ? `\n提示：用户级启动器 ${patchRes.overrideMismatch.userDesktopFile}（${patchRes.overrideMismatch.userExec}）与系统级 ${patchRes.overrideMismatch.systemDesktopFile}（${patchRes.overrideMismatch.systemExec}）指向不同可执行文件，请检查是否残留旧版覆盖。`
+      : '';
     if (!restart) {
       if (process.platform === 'darwin') {
         return {
@@ -2522,9 +2567,9 @@ Start-Process -FilePath $psExe -WindowStyle Hidden -ArgumentList @('-NoProfile',
           ok: Boolean(patchRes?.ok !== false),
           patched: patchRes?.patched || [],
           error: patchRes?.error || '',
-          message: patchRes?.ok !== false
+          message: (patchRes?.ok !== false
             ? '✓ 已在 ~/.local/share/applications/antigravity.desktop 补齐调试端口参数 (--remote-debugging-port=0)，下次从应用菜单启动生效'
-            : (patchRes?.error || '修复 Linux .desktop 启动器失败'),
+            : (patchRes?.error || '修复 Linux .desktop 启动器失败')) + mismatchNote,
         };
       }
       return {
@@ -2604,7 +2649,7 @@ nohup '${escapedExe}' --remote-debugging-port=0 --remote-debugging-address=127.0
           ? `"${antigravityExe}" --remote-debugging-port=0 --remote-debugging-address=127.0.0.1`
           : undefined,
         message: process.platform === 'linux'
-          ? '✓ 已修补 Linux 应用菜单调试参数，正在以调试端口模式重启 Antigravity...'
+          ? '✓ 已修补 Linux 应用菜单调试参数，正在以调试端口模式重启 Antigravity...' + mismatchNote
           : '✓ 正在以调试端口模式重启 Antigravity，重启后汉化、美化与仪表盘即刻生效...',
       };
     }
