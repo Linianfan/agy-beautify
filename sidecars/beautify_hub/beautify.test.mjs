@@ -30,6 +30,7 @@ import {
   makeStickySessionKey,
   MCP_SAFE_SYNC_WAIT_MS,
   mutateExtSubagentState,
+  ORCHESTRATION_MODES,
   parseDesktopModelCatalog,
   parseDshJsonLine,
   pickDefaultModelTarget,
@@ -5110,6 +5111,151 @@ test('Antigravity executable resolution, launcher stale-exe refresh & Linux desk
     });
     assert.equal(sameRes.ok, true);
     assert.equal(sameRes.overrideMismatch, undefined);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('Smart-Matrix orchestration mode: settings, UI button, English i18n desc, PreInvocation cadence & PreToolUse gating', () => {
+  const sanitized = sanitizeSettings({ extSubagentOrchestrationMode: 'smart-matrix' });
+  assert.equal(sanitized.extSubagentOrchestrationMode, 'smart-matrix');
+
+  const html = createSidebarHtml();
+  assert.match(html, /data-omode="smart-matrix"/);
+  assert.match(html, /🧭 派单矩阵/);
+
+  // Verify English i18n covers button, name, shortName, and #dshOrchModeDesc text
+  const smartMeta = ORCHESTRATION_MODES.find(m => m.id === 'smart-matrix');
+  assert.ok(smartMeta, 'ORCHESTRATION_MODES must include smart-matrix');
+  for (const zhText of ['🧭 派单矩阵', smartMeta.name, smartMeta.shortName, smartMeta.desc]) {
+    const enText = translatePluginUiText(zhText, 'en');
+    assert.ok(enText && enText.trim().length > 0, `Missing EN translation for: ${zhText}`);
+    assert.doesNotMatch(enText, /[\u3400-\u9fff]/, `Residual CJK in EN translation for ${zhText}: ${enText}`);
+  }
+
+  const root = mkdtempSync(join(tmpdir(), 'matrix-ui-'));
+  try {
+    const statePath = join(root, 'ext-subagent-state.json');
+    const dedupPath = join(root, 'smart-matrix-dedup.json');
+    writeFileSync(statePath, JSON.stringify({
+      ...DEFAULT_EXT_SUBAGENT_STATE,
+      moduleEnabled: true,
+      globalEnabled: true,
+      orchestrationMode: 'smart-matrix',
+      permissionMode: 'workspace-write',
+    }), 'utf8');
+
+    // Turn 1 start (invocationNum=0): injects SMART MATRIX system note + [dsh-route]
+    const turn1 = processExtSubagentHook({
+      hookEventName: 'PreInvocation',
+      conversationId: 'conv-sm-1',
+      invocationNum: 0,
+      lastUserInput: '帮我调研一下这个模块',
+    }, { statePath, dedupPath });
+    assert.ok(turn1.injectSteps?.length === 1);
+    assert.match(turn1.injectSteps[0].systemMessage.systemMessage, /SMART MATRIX \(write-enabled\)/);
+    assert.match(turn1.injectSteps[0].systemMessage.systemMessage, /\[dsh-route\]/);
+
+    // Follow-up inside same turn (invocationNum=1): no duplicate injection
+    const followUp = processExtSubagentHook({
+      hookEventName: 'PreInvocation',
+      conversationId: 'conv-sm-1',
+      invocationNum: 1,
+      lastUserInput: '帮我调研一下这个模块',
+    }, { statePath, dedupPath });
+    assert.deepEqual(followUp, {});
+
+    // Turn 2 starts with empty input and the same signature.
+    const turn2Empty = processExtSubagentHook({
+      hookEventName: 'PreInvocation',
+      conversationId: 'conv-sm-1',
+      invocationNum: 0,
+    }, { statePath, dedupPath });
+    assert.ok(turn2Empty.injectSteps?.length === 1);
+    assert.match(turn2Empty.injectSteps[0].systemMessage.systemMessage, /\[dsh-route\]/);
+
+    // PreToolUse under smart-matrix: authoritative gating stays in processExtSubagentHook
+    assert.deepEqual(
+      processExtSubagentHook({ hookEventName: 'PreToolUse', conversationId: 'conv-sm-1', toolCall: { name: 'run_command' } }, { statePath, dedupPath }),
+      { decision: 'allow' },
+    );
+    assert.deepEqual(
+      processExtSubagentHook({ hookEventName: 'PreToolUse', conversationId: 'conv-sm-1', toolCall: { name: 'dsh_run' } }, { statePath, dedupPath }),
+      { decision: 'allow' },
+    );
+
+    // Continuity turn suppresses [dsh-route]
+    const turn3Cont = processExtSubagentHook({
+      hookEventName: 'PreInvocation',
+      conversationId: 'conv-sm-1',
+      invocationNum: 0,
+      lastUserInput: '仔细做完，保持连续性不要断',
+    }, { statePath, dedupPath });
+    assert.deepEqual(turn3Cont, {});
+
+    // Disabled globalEnabled denies dsh_run in PreToolUse while still allowing native tools
+    writeFileSync(statePath, JSON.stringify({
+      ...DEFAULT_EXT_SUBAGENT_STATE,
+      moduleEnabled: true,
+      globalEnabled: false,
+      orchestrationMode: 'smart-matrix',
+    }), 'utf8');
+    const denied = processExtSubagentHook({
+      hookEventName: 'PreToolUse',
+      conversationId: 'conv-sm-1',
+      toolCall: { name: 'dsh_run' },
+    }, { statePath, dedupPath });
+    assert.equal(denied.decision, 'deny');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('Smart-Matrix: session start, overrides, signature transitions and legacy calls', () => {
+  const root = mkdtempSync(join(tmpdir(), 'matrix-hooks-'));
+  try {
+    const statePath = join(root, 'state.json');
+    const dedupPath = join(root, 'dedup.json');
+    const options = { statePath, dedupPath, dshHome: root };
+    const call = (extra = {}) => processExtSubagentHook({
+      hookEventName: 'PreInvocation', conversationId: 'main', invocationNum: 0, lastUserInput: '继续', ...extra,
+    }, options);
+    const message = output => output.injectSteps?.[0]?.systemMessage.systemMessage || '';
+    updateExtSubagentState({
+      moduleEnabled: true, globalEnabled: true, orchestrationMode: 'smart-matrix',
+      permissionMode: 'read-only', sessionOverrides: { blocked: false },
+    }, statePath);
+    const start = message(call({ hookEventName: 'SessionStart' }));
+    assert.match(start, /SMART MATRIX \(read-only\)/);
+    assert.doesNotMatch(start, /\[dsh-route\]|NEVER expect tool denials/);
+    const first = message(call());
+    assert.match(first, /^\[dsh-route\]/);
+    assert.doesNotMatch(first, /External Subagent ON|workspace-write/);
+    assert.equal(message(call()), first);
+    assert.deepEqual(call({ invocationNum: 1, initialNumSteps: 6 }), {});
+    assert.deepEqual(call({ conversationId: 'blocked', invocationNum: undefined, initialNumSteps: 3 }), {});
+    assert.deepEqual(call({ hookEventName: 'Stop' }), {});
+    assert.equal(existsSync(dedupPath), false);
+    const toolCall = { name: 'call_mcp_tool', arguments: { ToolName: 'dsh_run' } };
+    assert.equal(call({ conversationId: 'blocked', hookEventName: 'PreToolUse', toolCall }).decision, 'deny');
+    assert.deepEqual(call({ hookEventName: 'PreToolUse', toolCall }), { decision: 'allow' });
+    const legacy = { invocationNum: undefined, initialNumSteps: 4 };
+    assert.match(message(call(legacy)), /^\[dsh-route\]/);
+    assert.deepEqual(call(legacy), {});
+    assert.match(message(call({ ...legacy, initialNumSteps: 8 })), /^\[dsh-route\]/);
+    updateExtSubagentState({ globalEnabled: false }, statePath);
+    const off = message(call());
+    assert.match(off, /External Subagent OFF/);
+    assert.doesNotMatch(off, /\[dsh-route\]/);
+    assert.deepEqual(call(), {});
+    assert.deepEqual(call({ conversationId: 'new' }), {});
+    setConversationOverride('main', 'on', statePath);
+    const enabled = message(call());
+    assert.match(enabled, /External Subagent ON/);
+    assert.equal(enabled.match(/\[dsh-route\]/g)?.length, 1);
+    updateExtSubagentState({ moduleEnabled: false }, statePath);
+    assert.doesNotMatch(message(call()), /\[dsh-route\]/);
+    assert.deepEqual(call(), {});
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

@@ -307,7 +307,7 @@ export const DEFAULT_SETTINGS = {
     { id: 'tester', name: '单测审查员', icon: '🧪', permissionMode: 'workspace-write', modelKey: '' },
   ],
   extSubagentPermissionMode: 'read-only', // 'read-only' | 'workspace-write' | 'danger-full-access'
-  extSubagentOrchestrationMode: 'balanced', // 'balanced' | 'aggressive' | 'manual'
+  extSubagentOrchestrationMode: 'balanced', // 'balanced' | 'aggressive' | 'manual' | 'smart-matrix'
   extSubagentAutoReuseSession: true,
   extSubagentCustomDirective: '',
   extSubagentTimeoutSec: 360,
@@ -1113,7 +1113,7 @@ export function sanitizeSettings(raw) {
       ? obj.extSubagentRolePresets.slice(0, 12)
       : DEFAULT_SETTINGS.extSubagentRolePresets,
     extSubagentPermissionMode: oneOf(obj.extSubagentPermissionMode, ['read-only', 'workspace-write', 'danger-full-access'], DEFAULT_SETTINGS.extSubagentPermissionMode),
-    extSubagentOrchestrationMode: oneOf(obj.extSubagentOrchestrationMode, ['balanced', 'aggressive', 'manual'], DEFAULT_SETTINGS.extSubagentOrchestrationMode),
+    extSubagentOrchestrationMode: oneOf(obj.extSubagentOrchestrationMode, ['balanced', 'aggressive', 'manual', 'smart-matrix'], DEFAULT_SETTINGS.extSubagentOrchestrationMode),
     extSubagentAutoReuseSession: bool('extSubagentAutoReuseSession', DEFAULT_SETTINGS.extSubagentAutoReuseSession),
     extSubagentCustomDirective: typeof obj.extSubagentCustomDirective === 'string'
       ? obj.extSubagentCustomDirective.trim().slice(0, 400)

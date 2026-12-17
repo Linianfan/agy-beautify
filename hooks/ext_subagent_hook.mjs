@@ -13,6 +13,7 @@ import {
   resolveBackendForProvider,
 } from '../sidecars/beautify_hub/ext_subagent.mjs';
 import { disableElectronAsar } from '../sidecars/beautify_hub/raw_fs.mjs';
+import { routeSmartMatrixTurn } from './ext_subagent_router.mjs';
 
 disableElectronAsar();
 
@@ -38,7 +39,7 @@ export function buildEnabledSystemInstruction({
 } = {}) {
   const isReadOnly = permissionMode === 'read-only';
   const permNote = isReadOnly
-    ? 'READ-ONLY sandbox (cannot create/edit files or run shell tests). NEVER ask `dsh_run` to draft/return full source files as text for greenfield/multi-file coding — that causes double-writing (DSH outputs huge text, then main model re-types every file, wasting tokens & latency!). In read-only mode, delegate ONLY read-only codebase research, root-cause debugging, architecture/security review, and code audit; perform new file creation/edits directly yourself.'
+    ? 'READ-ONLY sandbox (cannot create/edit files or run shell tests). NEVER ask `dsh_run` to draft/return full source files as text for greenfield/multi-file coding — that causes double-writing (the subagent outputs huge text, then main model re-types every file, wasting tokens & latency!). In read-only mode, delegate ONLY read-only codebase research, root-cause debugging, architecture/security review, and code audit; perform new file creation/edits directly yourself.'
     : permissionMode === 'workspace-write'
       ? 'WORKSPACE-WRITE sandbox (can create/edit files directly on disk!). For `coder`/`tester` tasks, instruct `dsh_run` to CREATE/EDIT all target files directly on disk — NEVER paste full source files back in text! Ask for only a compact (<2,500 chars) summary of written files & APIs, then run verification tests & quick check yourself.'
       : 'FULL-AUTO sandbox (direct disk write + shell test execution!). For `coder`/`tester` tasks, instruct `dsh_run` to CREATE/EDIT all target files directly on disk AND run verification tests (e.g. `node --test`) itself — NEVER paste full source code back in text! Ask for only a compact (<2,500 chars) summary of created/edited files, key logic, and test pass output, then run a fast final check without rewriting files.';
@@ -55,7 +56,11 @@ export function buildEnabledSystemInstruction({
       : 'AGGRESSIVE TOKEN-SAVER (write-enabled): Act strictly as Architect/Verifier. Proactively delegate almost all multi-file reading, code search, debugging, implementation (direct disk write!), and unit-test authoring/execution to `dsh_run` FIRST — even if the user never mentions subagents; keep only decomposition, live web search, and final verification direct.')
     : orchestrationMode === 'manual'
       ? 'ON-DEMAND ASSIST: Use `dsh_run` mainly when the user asks or for clearly heavy multi-file / long-synthesis workloads.'
-      : (isReadOnly
+      : orchestrationMode === 'smart-matrix'
+        ? (isReadOnly
+          ? 'SMART MATRIX (read-only): Evaluate Difficulty × Demand (Quality vs Speed) per turn before delegating. Core difficulty and high-continuity work ALWAYS stay on the main model; delegate only clear read-only peripheral surveys/audits to `dsh_run`.'
+          : 'SMART MATRIX (write-enabled): Evaluate Difficulty × Demand (Quality vs Speed) per turn before delegating. Core difficulty and high-continuity work ALWAYS stay on the main model; delegate only well-specified peripheral execution/research with clear paths & verification criteria to `dsh_run`.')
+        : (isReadOnly
         ? 'BALANCED ORCHESTRATOR (read-only): Act as Architect + Live-Web Grounder + Verifier. Even when the user prompt does NOT mention subagents, proactively dispatch `dsh_run` FIRST for substantive read-only tasks: (1) `research` multi-file codebase/module survey (>=3 files) or long comparative synthesis; (2) `debugger` cross-file root-cause diagnosis, concurrency/edge-case hunt, or architecture/security review; (3) `tester` read-only code audit & test design on existing code. Because permission is `read-only`, do NOT ask `dsh_run` to dump whole new code files as text (author new files directly yourself). Keep trivial 1-3 line edits and quick single-file lookups direct.'
         : 'BALANCED ORCHESTRATOR (write-enabled): Act as Architect + Live-Web Grounder + Verifier. Even when the user prompt does NOT mention subagents, proactively dispatch `dsh_run` FIRST for substantive tasks across all 4 workflows: (1) `research` multi-file codebase/module survey (>=3 files) or long comparative synthesis; (2) `coder` new module/CLI/feature implementation or multi-function refactor (>=40 lines — instruct dsh to write files directly on disk!); (3) `debugger` cross-file root-cause diagnosis, concurrency/edge-case hunt, or architecture/security review; (4) `tester` unit-test suite authoring on disk + deep code audit. Keep trivial 1-3 line edits and quick single-file lookups direct.');
 
@@ -68,7 +73,7 @@ export function buildEnabledSystemInstruction({
     : 'Manual session reuse: pass prior `session_id` on follow-ups to keep KV prefix cache warm.';
 
   const cleanDirective = String(customDirective || '').trim().slice(0, 400);
-  const convArg = conversationId ? `, "conversation_id":"${conversationId}"` : '';
+  const convArg = conversationId ? `, "conversation_id":${JSON.stringify(conversationId)}` : '';
   // Pass "workspace-write" for write modes so both pre-restart and post-restart MCP schemas accept it;
   // Sidecar automatically elevates write-mode calls to danger-full-access when the user unlocked it in the panel.
   const permArg = isReadOnly ? 'read-only' : 'workspace-write';
@@ -89,7 +94,7 @@ export function buildEnabledSystemInstruction({
     `- Direct Lazy MCP Calls (NO need to read schema JSON or call dsh_info first!):`,
     `  • Dispatch: call_mcp_tool(ServerName="agy-beautify_agy-dsh-subagent", ToolName="dsh_run", Arguments={"task":"<self-contained brief with exact target paths & compact output contract>", "role":"research|coder|debugger|tester", "cwd":"<workdir>", "permission_mode":"${permArg}"${convArg}}) (add "async":true when launching 2 parallel jobs!)`,
     `  • Collect async/running job: call_mcp_tool(ServerName="agy-beautify_agy-dsh-subagent", ToolName="dsh_status", Arguments={"job_id":"<job_id>", "wait_seconds":60})`,
-    `- NO DOUBLE-READING + VERIFY EVERY CLAIM RULE (TOKEN SAVINGS + PRECISION): Ask \`dsh_run\` for a compact self-verifying summary (<=3,500 chars for research/audit with exact \`file:Lstart-Lend\` + 1-2 line verbatim quotes + preceding guard check; <=2,500 chars for disk-written coding — NEVER paste full source code back!). Once \`dsh_run\` returns, NEVER full-read those same files again in the main model! Instead, BEFORE writing your final answer: (a) for research/audit/debugging, run ONE parallel turn of small \`read_file\` spot-checks covering EVERY high-severity risk/bug/claim you report (45-60 lines each, starting >=20 lines BEFORE the cited line so you verify no earlier \`if/continue/return\` or platform guard invalidates it); (b) for disk-written coding/testing, verify with a quick test run if DSH has not already shown passing test output.`,
+    `- NO DOUBLE-READING + VERIFY EVERY CLAIM RULE (TOKEN SAVINGS + PRECISION): Ask \`dsh_run\` for a compact self-verifying summary (<=3,500 chars for research/audit with exact \`file:Lstart-Lend\` + 1-2 line verbatim quotes + preceding guard check; <=2,500 chars for disk-written coding — NEVER paste full source code back!). Once \`dsh_run\` returns, NEVER full-read those same files again in the main model! Instead, BEFORE writing your final answer: (a) for research/audit/debugging, run ONE parallel turn of small \`read_file\` spot-checks covering EVERY high-severity risk/bug/claim you report (45-60 lines each, starting >=20 lines BEFORE the cited line so you verify no earlier \`if/continue/return\` or platform guard invalidates it); (b) for disk-written coding/testing, verify with a quick test run if the subagent has not already shown passing test output.`,
     `- Scope, Parallelism & Timeout Discipline: ${parallelNote} ALWAYS scope \`task\` strictly to exact target files — NEVER tell dsh to "explore sibling/UI/test files as needed". If a call ever returns \`timeout\` with a \`session_id\`, immediately recover via one short \`dsh_run(session_id="...", task="STOP calling tools; synthesize final answer directly from already-read files.")\` instead of redoing work in the main model.`,
     `- Cache & Hybrid Playbook: ${cacheNote} For up-to-date external facts, run concise \`search_web\` yourself then dispatch synthesis to \`dsh_run\`. NEVER retry tight loops on 401/429.`,
     cleanDirective ? `- User custom orchestration rule: ${cleanDirective}` : '',
@@ -99,7 +104,7 @@ export function buildEnabledSystemInstruction({
 export function buildDisabledSystemInstruction() {
   return [
     '[AGY Beautify · External Subagent OFF]',
-    'The user turned OFF External CLI Subagent mode (DeepSeek Harness CLI) for this conversation.',
+    'The user turned OFF External Subagent mode for this conversation.',
     'Do NOT call `dsh_run` or any external CLI subagent tools; use only Antigravity built-in subagents (`invoke_subagent`) and native tools.',
   ].join('\n');
 }
@@ -123,7 +128,7 @@ function resolveHookTargetTool(toolCall) {
   return { toolName: rawName, isDsh: false };
 }
 
-export function processExtSubagentHook(payload, { statePath = getExtSubagentStatePath(), dshHome = undefined } = {}) {
+export function processExtSubagentHook(payload, { statePath = getExtSubagentStatePath(), dshHome = undefined, dedupPath = `${statePath}.smart-matrix.json` } = {}) {
   const input = payload && typeof payload === 'object' ? payload : {};
   const event = String(input.hookEventName || '');
   const convId = String(input.conversationId || '').trim();
@@ -146,7 +151,7 @@ export function processExtSubagentHook(payload, { statePath = getExtSubagentStat
       if (!effective) {
         return {
           decision: 'deny',
-          reason: '外部 Subagent (DeepSeek Harness CLI) 开关当前已关闭，请仅使用 Antigravity 内置子代理 (invoke_subagent) 或原生工具。',
+          reason: '外部 Subagent 开关当前已关闭，请仅使用 Antigravity 内置子代理 (invoke_subagent) 或原生工具。',
         };
       }
       return { decision: 'allow' };
@@ -231,6 +236,13 @@ export function processExtSubagentHook(payload, { statePath = getExtSubagentStat
           };
         }, statePath);
       } catch {}
+    }
+
+    if (effective && state.orchestrationMode === 'smart-matrix' && event === 'PreInvocation') {
+      const matrixRes = routeSmartMatrixTurn(input, state, { dedupPath });
+      if (matrixRes?.systemMessage) {
+        injectText = injectText ? `${injectText}\n\n${matrixRes.systemMessage}` : matrixRes.systemMessage;
+      }
     }
 
     if (injectText) {

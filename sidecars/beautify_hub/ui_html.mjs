@@ -1150,10 +1150,11 @@ export function createSidebarHtml() {
           <div id="dshRoutingDesc" class="sub-txt" style="margin-top:4px;"></div>
 
           <div class="sub-txt" style="margin:9px 0 4px;">主模型编排倾向</div>
-          <div id="segExtOrchMode" class="seg">
+          <div id="segExtOrchMode" class="seg" style="grid-template-columns:repeat(2,1fr)">
             <button type="button" data-omode="balanced">⚖️ 均衡</button>
             <button type="button" data-omode="aggressive">🚀 极限省流</button>
             <button type="button" data-omode="manual">🖐️ 按需</button>
+            <button type="button" data-omode="smart-matrix">🧭 派单矩阵</button>
           </div>
           <div id="dshOrchModeDesc" class="sub-txt" style="margin-top:4px;"></div>
 
